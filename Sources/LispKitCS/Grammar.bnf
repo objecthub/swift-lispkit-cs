@@ -1,0 +1,927 @@
+;; =========================================================================================
+;; LispKit CS — grammar of the conventional syntax for LispKit
+;; =========================================================================================
+;;
+;; LispKit CS is a conventional (infix) syntax for LispKit. A LispKit CS parser reads text
+;; in this syntax and returns a regular LispKit abstract syntax tree (a value of LispKit's
+;; `Expr` enum). Syntax errors are reported as a side effect.
+;;
+;; Revision 14: incorporates the decisions of the first thirteen review rounds. The rationale,
+;; open questions and corner cases are in `Documentation/GrammarReview.md`; remarks such as
+;; [L1], [P1], [D1] or [F1] in this file refer to the sections of that document.
+;;
+;; The grammar has three parts:
+;;
+;;   Part 1  Lexical structure
+;;           1.1  R7RS lexical syntax (transcribed from R7RS draft 7, section 7.1.1)
+;;           1.2  LispKit CS lexical syntax (defined on top of 1.1)
+;;   Part 2  Syntactic structure of LispKit CS
+;;   Part 3  R7RS external representations (section 7.1.2), used for embedded s-expressions
+;;
+;; -----------------------------------------------------------------------------------------
+;; Notation
+;; -----------------------------------------------------------------------------------------
+;;
+;;   Rule = A | B        alternatives
+;;   A B                 sequence
+;;   X*  X+  X?          zero or more, one or more, optional
+;;   ( ... )             grouping
+;;   'abc'  "'"          terminal: the literal characters between the quotes
+;;   <...>               informal description of a set of characters or strings
+;;   ;  ;;               comments of this grammar file (up to the end of the line)
+;;
+;; Lexical rules (Part 1 and Part 3) use lowercase names with hyphens, as in R7RS.
+;; Syntactic rules (Part 2) use CamelCase names. In Part 2, a quoted terminal stands for
+;; the token with exactly that spelling, and a lowercase name stands for a token class
+;; defined in Part 1.2 (e.g. `ident`, `cs-number`, `string`).
+;;
+;; Rules that R7RS parameterizes by a radix R (`num-R`, `complex-R`, `real-R`, `ureal-R`,
+;; `uinteger-R`, `prefix-R`) are implicitly replicated for R = 2, 8, 10 and 16.
+
+
+;; =========================================================================================
+;; Part 1.1: R7RS lexical syntax (R7RS draft 7, section 7.1.1)
+;; =========================================================================================
+;;
+;; Transcribed from the R7RS draft 7 specification into the notation above. Remarks from
+;; the specification are kept as comments. Within embedded s-expressions (`'( ... )` and
+;; `@( ... )`, see Part 2), these rules apply unchanged. LispKit's own scanner accepts a
+;; superset of this syntax (e.g. `#g(`, `#?`, additional Unicode identifier characters).
+;;
+;; Case is not significant except in the definitions of `letter` and `character-name`
+;; and inside strings and identifiers delimited by vertical lines. E.g. `#x1A` and `#X1a`
+;; are equivalent, but `foo` and `Foo` as well as `#\space` and `#\Space` are distinct.
+;;
+;; Intertoken space may occur on either side of any token, but not within a token.
+;; Identifiers that do not begin with a vertical line are terminated by a delimiter or by
+;; the end of the input. So are dot, numbers, characters, and booleans. Identifiers that
+;; begin with a vertical line are terminated by another vertical line.
+;;
+;; The four ASCII characters `[`, `]`, `{` and `}` are reserved by R7RS for future
+;; extensions of the language. (LispKit CS uses all four, see Part 1.2.)
+;;
+;; Implementations may permit additional Unicode characters in identifiers, provided each
+;; has a Unicode general category of Lu, Ll, Lt, Lm, Lo, Mn, Mc, Me, Nd, Nl, No, Pd, Pc,
+;; Po, Sc, Sm, Sk, So, or Co, or is U+200C or U+200D (zero-width non-joiner and joiner).
+;; It is an error for the first character to have a general category of Nd, Mc, or Me.
+;; The escape sequence `\x<hexdigits>;` must be permitted in identifiers enclosed in
+;; vertical lines.
+
+token                 = identifier | boolean | number | character | string
+                      | '(' | ')' | '#(' | '#u8(' | "'" | '`' | ',' | ',@' | '.'
+
+delimiter             = whitespace | vertical-line | '(' | ')' | '"' | ';'
+intraline-whitespace  = <space or tab>
+whitespace            = intraline-whitespace | line-ending
+vertical-line         = '|'
+line-ending           = <newline> | <return> <newline> | <return>
+
+comment               = ';' <all subsequent characters up to a line ending>
+                      | nested-comment
+                      | '#;' intertoken-space datum
+nested-comment        = '#|' comment-text comment-cont* '|#'
+comment-text          = <character sequence not containing '#|' or '|#'>
+comment-cont          = nested-comment comment-text
+directive             = '#!fold-case' | '#!no-fold-case'
+                        ; each directive must be followed by a delimiter or end of file
+atmosphere            = whitespace | comment | directive
+intertoken-space      = atmosphere*
+
+;; Note that `+i`, `-i` and `infnan` below are exceptions to the `peculiar-identifier`
+;; rule; they are parsed as numbers, not identifiers.
+
+identifier            = initial subsequent*
+                      | vertical-line symbol-element* vertical-line
+                      | peculiar-identifier
+initial               = letter | special-initial | inline-hex-escape
+letter                = 'a' | 'b' | ... | 'z' | 'A' | 'B' | ... | 'Z'
+special-initial       = '!' | '$' | '%' | '&' | '*' | '/' | ':' | '<' | '='
+                      | '>' | '?' | '^' | '_' | '~'
+subsequent            = initial | digit | special-subsequent
+digit                 = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9'
+hex-digit             = digit | 'a' | 'b' | 'c' | 'd' | 'e' | 'f'
+explicit-sign         = '+' | '-'
+special-subsequent    = explicit-sign | '.' | '@'
+inline-hex-escape     = '\x' hex-scalar-value ';'
+hex-scalar-value      = hex-digit+
+peculiar-identifier   = explicit-sign
+                      | explicit-sign sign-subsequent subsequent*
+                      | explicit-sign '.' dot-subsequent subsequent*
+                      | '.' non-digit subsequent*
+non-digit             = dot-subsequent | explicit-sign
+dot-subsequent        = sign-subsequent | '.'
+sign-subsequent       = initial | explicit-sign | '@'
+symbol-element        = <any character other than '|' or '\'>
+                      | string-element | '\"' | '\|'
+
+boolean               = '#t' | '#f' | '#true' | '#false'
+
+character             = '#\' <any character>
+                      | '#\' character-name
+                      | '#\x' hex-scalar-value
+character-name        = 'alarm' | 'backspace' | 'delete' | 'escape' | 'newline'
+                      | 'null' | 'return' | 'space' | 'tab'
+
+string                = '"' string-element* '"'
+string-element        = <any character other than '"' or '\'>
+                      | '\a' | '\b' | '\t' | '\n' | '\r' | '\"' | '\\'
+                      | '\' intraline-whitespace* line-ending intraline-whitespace*
+                      | inline-hex-escape
+
+bytevector            = '#u8(' byte* ')'
+byte                  = <any exact integer between 0 and 255>
+
+;; There are no rules for `decimal-2`, `decimal-8` and `decimal-16`: numbers containing
+;; decimal points or exponents are always in decimal radix. All alphabetic characters
+;; used in the grammar of numbers may appear in either upper or lower case.
+
+number                = num-2 | num-8 | num-10 | num-16
+num-R                 = prefix-R complex-R
+complex-R             = real-R
+                      | real-R '@' real-R
+                      | real-R '+' ureal-R 'i' | real-R '-' ureal-R 'i'
+                      | real-R '+' 'i' | real-R '-' 'i' | real-R infnan 'i'
+                      | '+' ureal-R 'i' | '-' ureal-R 'i'
+                      | infnan 'i' | '+' 'i' | '-' 'i'
+real-R                = sign ureal-R | infnan
+ureal-R               = uinteger-R
+                      | uinteger-R '/' uinteger-R
+                      | decimal-R
+decimal-10            = uinteger-10 suffix
+                      | '.' digit-10+ suffix
+                      | digit-10+ '.' digit-10* suffix
+uinteger-R            = digit-R+
+prefix-R              = radix-R exactness | exactness radix-R
+infnan                = '+inf.0' | '-inf.0' | '+nan.0' | '-nan.0'
+suffix                = <empty> | exponent-marker sign digit-10+
+exponent-marker       = 'e' | 's' | 'f' | 'd' | 'l'      ; R7RS final: only 'e'
+sign                  = <empty> | '+' | '-'
+exactness             = <empty> | '#i' | '#e'
+radix-2               = '#b'
+radix-8               = '#o'
+radix-10              = <empty> | '#d'
+radix-16              = '#x'
+digit-2               = '0' | '1'
+digit-8               = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7'
+digit-10              = digit
+digit-16              = digit-10 | 'a' | 'b' | 'c' | 'd' | 'e' | 'f'
+
+
+;; =========================================================================================
+;; Part 1.2: LispKit CS lexical syntax
+;; =========================================================================================
+;;
+;; LispKit CS follows the approach of the Dylan programming language [L1]: identifiers may
+;; contain hyphens and other operator characters (`string->symbol`, `null?`, `set-car!`,
+;; `call/cc`, `*global*`, `<point>`), and token blending is prevented by two rules:
+;;
+;;   1. Only letters, `_` and a few graphic characters can begin an identifier; `-`, `+`,
+;;      `!`, digits, `.`, `:` and the other punctuation characters cannot.
+;;   2. Binary operators must be surrounded by whitespace (rule W1 below).
+;;
+;; As a consequence, `a-b` is an identifier, `a - b` is a subtraction, and `a -b` and
+;; `a- b` are syntax errors. The R7RS syntax of characters, strings, booleans and prefixed
+;; numbers is reused unchanged.
+;;
+;; A LispKit CS scanner has two modes: CS mode (this section) and s-expression mode (Part
+;; 1.1). The parser switches the scanner into s-expression mode for the datums following
+;; `'(` and `@(` and back after the matching `)` [L7]. An optional feature switch enables
+;; spreadsheet references (`cellref`, `colref`, `rowref` and `range` tokens) [F5].
+
+cs-token              = ident | keyword | cs-number | character | string | boolean
+                      | date-literal | cellref | colref | rowref | range | operator
+                      | punctuation
+
+;; -----------------------------------------------------------------------------------------
+;; Whitespace and comments [L6]
+;; -----------------------------------------------------------------------------------------
+;;
+;; Line comments start with `//`, block comments are delimited by `/*` and `*/` and may be
+;; nested. R7RS comments (`;`, `#|...|#`, `#;`) and directives (`#!fold-case`) are only
+;; available in s-expression mode; in CS mode `;` separates statements, as do line breaks
+;; in most places [L11].
+
+cs-comment            = '//' <all subsequent characters up to a line ending>
+                      | cs-block-comment
+cs-block-comment      = '/*' cs-block-text ( cs-block-comment cs-block-text )* '*/'
+cs-block-text         = <character sequence not containing '/*' or '*/'>
+cs-atmosphere         = whitespace | cs-comment
+cs-intertoken-space   = cs-atmosphere*
+
+;; A delimiter terminates identifiers, numbers, cell references and keywords. Numbers and
+;; cell references that are immediately followed by any other character are lexical
+;; errors; e.g. `2x`, `1.5.2`, `2^3` and `1-x` are errors [L4].
+
+cs-delimiter          = cs-atmosphere | '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';'
+                      | ':' | '"' | <end of input>
+
+;; -----------------------------------------------------------------------------------------
+;; Whitespace rules [L1, L10]
+;; -----------------------------------------------------------------------------------------
+;;
+;; The scanner records for each token whether it is preceded and followed by
+;; cs-intertoken-space (the start and the end of the input count as space). The parser
+;; checks these rules, since only the parser knows whether `-`, `+` and `=>` are used as
+;; binary or as prefix operators:
+;;
+;;   W1  A binary operator (`binary-operator` below, and the keywords `and`, `or`, `mod`,
+;;       `rem` and `in`) must be preceded and followed by intertoken space.
+;;       `a - b` is valid; `a -b`, `a- b` and `(a)-(b)` are errors.
+;;   W2  The member access `.`, the spread/rest marker `...` and the `:` inside a `range`
+;;       must not be preceded by intertoken space; `.` and the quote `'` must not be
+;;       followed by it. `p.x`, `xs...`, `'sym` are valid; `p . x`, `xs ...`, `' sym` are
+;;       errors. Exception: the member access `.` may be preceded by intertoken space that
+;;       contains a line break, so that member chains can continue on the next line
+;;       (`xs.filter(f)` followed by a line `.map(g)`). A `.` followed by a digit after
+;;       intertoken space still starts a decimal (`.5`).
+;;   W3  All other tokens may be separated by intertoken space or not. In particular,
+;;       prefix operators may be followed by space (`- x`, `! done`).
+
+;; -----------------------------------------------------------------------------------------
+;; Line breaks as statement separators [L11]
+;; -----------------------------------------------------------------------------------------
+;;
+;; Statements are separated by `;` or by a line break; semicolons at the end of a line are
+;; optional. The scanner records for each token whether the intertoken space before it
+;; contains a line ending (a line comment always ends with one; a block comment spanning
+;; several lines contains one). The parser treats such a line break before a token T as a
+;; statement separator (`Sep` in Part 2) if all of the following hold:
+;;
+;;   N1  The innermost open bracket is `{` (a block, or the body of `switch`, `match` or
+;;       `datatype`), or there is none (the top level of a program). Inside `(`, `[`,
+;;       `#[`, `#u8[`, `#table[`, `'(` and `@(`, line breaks are plain intertoken space;
+;;       a `{` nested in them restores the rule up to its matching `}`.
+;;   N2  The statement before the line break is complete, i.e. the grammar allows it to
+;;       end before T. Inside an unfinished construct, a line break never separates: after
+;;       `then`, `do`, `in`, `=>`, `:=`, `=`, `,` or a binary operator, within a for
+;;       header before `do`, within a `let` before `in`, within a case before its `:`.
+;;   N3  T does not continue the statement. T continues it if T is
+;;         - a binary operator used as such according to W1, i.e. followed by intertoken
+;;           space (`+ x`, `:: xs`, `&& c`, `and c`, `= v`, `:= e`),
+;;         - `=>`,
+;;         - the member access `.` (see W2),
+;;         - one of the keywords `else`, `catch`, `finally` and `extends`, or
+;;         - the contextual keyword `where` in a datatype body (where only `case` can
+;;           start a new variant).
+;;       Every other token starts a new statement. In particular, a line starting with `(`
+;;       or `[` never continues a call or an index, and a line starting with a prefix
+;;       operator starts a new expression. No other contextual keyword can occur at the
+;;       start of a line in a brace context: import modifiers are enclosed in parentheses
+;;       [D14], and the keywords of for headers, patterns and records occur only where a
+;;       statement is unfinished (N2).
+;;   N4  A statement that starts after a line-break separator must not start with one of
+;;       the prefix operators `-`, `−` and `+`, which also exist as binary operators: a
+;;       line `-b` after a complete statement is an error, since it most likely was meant
+;;       to continue the previous line. The fix is `- b` to continue the statement, or
+;;       `(-b)` or an explicit `;` at the end of the previous line to start a new one.
+;;       `!`, `¬` and `not` have no binary form and may start a line.
+;;
+;; Several line breaks in a row (blank lines) form a single separator; `;` followed by a
+;; line break is also a single separator. `;` is still required between statements on
+;; the same line.
+
+;; -----------------------------------------------------------------------------------------
+;; Identifiers [L1, L5]
+;; -----------------------------------------------------------------------------------------
+;;
+;; A word starts with a letter or `_`, optionally preceded by the graphic characters `$`,
+;; `%`, `*` or `<`. It continues with letters, digits and the operator characters listed in
+;; `word-subsequent`. A word never contains `//` or `/*`; these start a comment. A word
+;; that is a keyword is a `keyword` token, not an `ident`. When spreadsheet references are
+;; enabled, a word that matches `cellref` is a `cellref` token [F5].
+;;
+;; Any other name, e.g. a keyword, an operator name like `+`, a name starting with a digit
+;; or containing `.`, `:` or `#`, can be written verbatim between backquotes (as in
+;; Swift): `` `+` ``, `` `1+` ``, `` `not` ``, `` `...` ``.
+
+ident                 = word | verbatim-ident
+word                  = word-graphic* alphabetic word-subsequent*
+word-graphic          = '$' | '%' | '*' | '<'
+alphabetic            = letter | '_'
+                      | <Unicode character of category Lu, Ll, Lt, Lm, Lo or Nl>
+word-subsequent       = alphabetic | digit
+                      | <Unicode character of category Mn, Mc, Nd or Pc>
+                      | '-' | '+' | '*' | '/' | '<' | '>' | '=' | '!' | '?'
+                      | '$' | '%' | '&' | '^' | '~' | '@'
+verbatim-ident        = '`' verbatim-element+ '`'
+verbatim-element      = <any character other than '`', '\' or a line ending>
+                      | '\`' | '\\' | inline-hex-escape
+
+;; -----------------------------------------------------------------------------------------
+;; Keywords [L9]
+;; -----------------------------------------------------------------------------------------
+;;
+;; Keywords are case-sensitive and reserved: they can only be used as identifiers in the
+;; verbatim form (`` `in` ``).
+
+keyword               = 'import' | 'let' | 'in' | 'if' | 'then' | 'else'
+                      | 'while' | 'for' | 'do' | 'unless' | 'switch' | 'case' | 'default'
+                      | 'try' | 'catch' | 'finally' | 'throw' | 'record' | 'extends'
+                      | 'datatype' | 'match'
+                      | 'and' | 'or' | 'not' | 'mod' | 'rem' | 'true' | 'false'
+
+;; Contextual keywords are regular identifiers that act as keywords in specific positions
+;; only, where an identifier could not otherwise appear (e.g. right after an expression).
+;; They remain usable as variable names elsewhere.
+;;
+;;   in import sets:      'only' 'except' 'prefix' 'rename' 'as' (inside parentheses)
+;;   in record headers:   'mutable' (inside parentheses)
+;;   in datatypes:        'where', and 'pattern' at the start of a statement when followed
+;;                        by an identifier
+;;   in patterns:         'as'; the identifier `_` is the wildcard
+;;
+;; With spreadsheet references enabled, `Self` is an additional reserved keyword that
+;; denotes the current sheet [F12]; otherwise it is an ordinary identifier.
+;;   in for loops:        'from' 'to' 'above' 'below' 'by' 'until'
+
+;; -----------------------------------------------------------------------------------------
+;; Numbers [L2, L3, L4]
+;; -----------------------------------------------------------------------------------------
+;;
+;; Unprefixed numbers are unsigned; a leading `-` or `+` is a prefix operator, so `-2 ^ 2`
+;; is `-(2 ^ 2)` [D4]. Integer and rational literals are exact: `1/3` is the exact
+;; rational 1/3 (the `/` of a division has to be surrounded by whitespace, so there is no
+;; ambiguity). Unprefixed imaginary literals (`2i`, `1.5i`) allow complex numbers to be
+;; written as `1 + 2i`. The only exponent marker is `e` (as in R7RS final).
+;;
+;; A number with a non-empty prefix (`#x1F`, `#b-101`, `#e1.5`, `#i1/3`, `#d+inf.0`,
+;; `#d1+2i`) is scanned with the complete R7RS syntax of Part 1.1, since the leading `#`
+;; makes it unambiguous. The CS prelude defines `inf` and `nan` for the special values.
+
+cs-number             = cs-ureal | cs-ureal 'i' | prefixed-number
+cs-ureal              = uinteger-10
+                      | uinteger-10 '/' uinteger-10
+                      | cs-decimal
+cs-decimal            = uinteger-10 cs-suffix
+                      | '.' digit-10+ cs-suffix
+                      | digit-10+ '.' digit-10* cs-suffix
+cs-suffix             = <empty> | ( 'e' | 'E' ) sign digit-10+
+prefixed-number       = <a `number` (Part 1.1) whose `prefix-R` is not empty>
+
+;; A `.` that immediately follows an identifier, a cell reference, `)`, `]` or `}` is
+;; always the member access token `.` (or the start of `...`), never the start of a
+;; decimal; e.g. `lispkit.draw`, `srfi.1` and `p.x` all contain the token `.`. A `.` inside
+;; a number belongs to the number (`1.5`); `1..2` is a lexical error.
+
+;; -----------------------------------------------------------------------------------------
+;; Characters, strings and booleans
+;; -----------------------------------------------------------------------------------------
+;;
+;; `character`, `string` and `boolean` have the R7RS syntax of Part 1.1. In addition, the
+;; keywords `true` and `false` denote the booleans [L9].
+
+;; -----------------------------------------------------------------------------------------
+;; Date literals [F13]
+;; -----------------------------------------------------------------------------------------
+;;
+;; A date literal is a single token: an ISO 8601 date, optionally followed by a time and a
+;; time zone, between `#date[` and `]`. Without a time, the time is 00:00; without a time
+;; zone, the device's time zone at evaluation time is used. `Z` stands for UTC. The scanner
+;; checks the ranges of all components (including the number of days of the month); the
+;; time zone is checked when the literal is evaluated. Months and days are calendar
+;; numbers starting at 1, not indices. The longest match makes `#date[` one token, so it is
+;; never the number prefix `#d`.
+;;
+;;   #date[2024-01-15]                         (date-time 2024 1 15)
+;;   #date[2024-01-15T10:30]                   (date-time 2024 1 15 10 30)
+;;   #date[2024-01-15T10:30:05.25Z]            (date-time "UTC" 2024 1 15 10 30 5 250000000)
+;;   #date[2024-01-15 Europe/Zurich]           (date-time "Europe/Zurich" 2024 1 15)
+
+date-literal          = '#date[' date ( 'T' time )? zone? ']'
+date                  = digit digit digit digit '-' digit digit '-' digit digit
+time                  = digit digit ':' digit digit ( ':' digit digit ( '.' digit+ )? )?
+zone                  = 'Z'
+                      | ' '+ zone-name
+zone-name             = <a time zone identifier or abbreviation of `(lispkit date-time)`,
+                         e.g. `Europe/Zurich`, `America/Los_Angeles`, `CET`, `UTC`; it
+                         consists of letters, digits and the characters `/ _ - +`>
+
+;; -----------------------------------------------------------------------------------------
+;; Spreadsheet references [F5] (only if enabled)
+;; -----------------------------------------------------------------------------------------
+;;
+;; A cell reference consists of one to three uppercase letters (the column) followed by a
+;; row number; `$` marks an absolute column or row. Lowercase references do not exist.
+;; Whole columns and whole rows are written with `*` in place of the missing coordinate:
+;; `B*` is column B and `*3` is row 3. A range consists of two references of the same kind
+;; separated by `:` without any intertoken space: `A1:C9`, `B*:D*`, `*1:*3`. All of them
+;; must be followed by a cs-delimiter; e.g. `A1x` and `A1-B2` are words, not references.
+;; The names are labels; the coordinates they denote are zero-based like all CS indices:
+;; `A1` is column 0, row 0, and `AA10` is column 26, row 9.
+
+cellref               = '$'? column '$'? row
+colref                = '$'? column '*'
+rowref                = '*' '$'? row
+column                = upper upper? upper?
+upper                 = 'A' | 'B' | ... | 'Z'
+row                   = nonzero-digit digit*
+nonzero-digit         = '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9'
+range                 = cellref ':' cellref
+                      | colref ':' colref
+                      | rowref ':' rowref
+
+;; -----------------------------------------------------------------------------------------
+;; Operators and punctuation
+;; -----------------------------------------------------------------------------------------
+;;
+;; The scanner picks the longest match (`**`, `::`, `...`, `'(`, `#u8[`, `#table[`; so
+;; `#table[` is never the boolean `#t` followed by `able`). Unicode aliases:
+;; `≠` for `!=`, `≤` for `<=`, `≥` for `>=`, `¬` for `!`, `∧` for `&&`, `∨` for `||`,
+;; `×` for `*`, `÷` for `/`, and `−` (U+2212) for `-` [L9].
+
+operator              = binary-operator | prefix-operator
+binary-operator       = ':=' | '=' | '=>'
+                      | '||' | '∨' | '&&' | '∧'
+                      | '==' | '!=' | '≠' | '<' | '<=' | '≤' | '>' | '>=' | '≥'
+                      | '::' | '&'
+                      | '+' | '-' | '−' | '*' | '×' | '/' | '÷' | '%' | '^' | '**'
+prefix-operator       = '-' | '−' | '+' | '!' | '¬' | '=>'
+punctuation           = '(' | ')' | '[' | ']' | '{' | '}' | '#[' | '#u8[' | '#table['
+                      | ',' | ';' | ':' | '.' | '...' | "'" | "'(" | '@('
+
+
+;; =========================================================================================
+;; Part 2: Syntactic structure of LispKit CS
+;; =========================================================================================
+;;
+;; The comment after an alternative shows the LispKit expression it maps to. All names
+;; that the mapping introduces (`define`, `lambda`, `gvector`, `multi-ref`, ...) are
+;; resolved in a fixed CS core environment, not in the user's environment, so user
+;; definitions cannot change the meaning of the syntax [D12]. The CS prelude library
+;; `(lispkit cs)` provides the helper procedures and the CS printer [D5, D9, F2, F4, F5,
+;; F7, F9, F11].
+;;
+;; Comma-separated lists may end with a trailing `,` and statement lists with a trailing
+;; separator [L6]. `Sep` is `;` or a line break that separates statements [L11]. The grammar is not LL(1) in a few places; these are parsed with cover
+;; grammars [P1, P2].
+
+;; -----------------------------------------------------------------------------------------
+;; Programs [D14]
+;; -----------------------------------------------------------------------------------------
+;;
+;; Imports may appear anywhere at the top level, but only there. The start symbol for a
+;; program file is `Program`; a REPL reads single `TopLevelItem`s; a spreadsheet cell
+;; formula is a single `Expression`. Top-level definitions are global definitions.
+
+Program               = ( TopLevelItem ( Sep TopLevelItem )* Sep? )?
+Sep                   = ';'
+                      | <a line break that separates statements according to N1-N3 [L11]>
+TopLevelItem          = Import
+                      | Statement
+
+;; -----------------------------------------------------------------------------------------
+;; Imports [D14]
+;; -----------------------------------------------------------------------------------------
+;;
+;; Library names are dotted. A library with modifiers is enclosed in parentheses, so that
+;; an import never depends on line breaks [L11]; modifiers apply from left to right, e.g.
+;;   import lispkit.base, (srfi.1 only fold, reduce prefix s1-)
+;;   (import (lispkit base) (prefix (only (srfi 1) fold reduce) s1-))
+;; The names of a modifier are separated by commas; an identifier that follows a name
+;; without a comma is the next modifier. So `(srfi.1 only fold, prefix)` imports `fold`
+;; and `prefix`, while `(srfi.1 only fold prefix s1-)` adds a prefix. A trailing comma in
+;; a modifier is only allowed directly before `)`. Parentheses may also nest:
+;; `((srfi.1 only fold) prefix s1-)`.
+
+Import                = 'import' ImportSet ( ',' ImportSet )* ','?   ; (import set ...)
+ImportSet             = LibraryName
+                      | '(' ImportSet ImportModifier+ ','? ')'
+LibraryName           = LibraryNamePart ( '.' LibraryNamePart )*      ; (part ...)
+LibraryNamePart       = ident | uinteger-10 | cs-decimal                ; LispKit also accepts
+                                                                     ; flonum components
+ImportModifier        = 'only' ident ( ',' ident )*                   ; (only set id ...)
+                      | 'except' ident ( ',' ident )*                 ; (except set id ...)
+                      | 'prefix' ident                               ; (prefix set id)
+                      | 'rename' Renaming ( ',' Renaming )*           ; (rename set (id id) ...)
+Renaming              = ident 'as' ident
+Identifiers           = ident ( ',' ident )* ','?
+
+;; -----------------------------------------------------------------------------------------
+;; Statements and bodies [D8, D17]
+;; -----------------------------------------------------------------------------------------
+
+Statement             = Definition
+                      | Expression
+
+;; Definitions and expressions may be mixed freely in a body. Consecutive definitions form
+;; a group whose names are visible in the whole group (`letrec*` semantics, so they can be
+;; mutually recursive) and in all later statements. A group that follows an expression
+;; opens a nested scope:
+;;   { x := 1; print(x); y := x + 1; y }
+;;   (let () (define x 1) (print x) (let () (define y (+ x 1)) y))
+;; If the last statement is a definition, the value of the body is void. Defining the same
+;; name twice in one body is an error, even in different groups; a nested block may
+;; redefine (shadow) a name. Definitions are not hoisted across groups.
+Body                  = Statement ( Sep Statement )* Sep?
+
+Expressions           = Expression ( ',' Expression )* ','?
+
+;; -----------------------------------------------------------------------------------------
+;; Definitions [P1, D1, F3, F4]
+;; -----------------------------------------------------------------------------------------
+
+Definition            = ident ':=' Expression                          ; (define x e)
+                      | ident '(' Parameters? ')' ':=' Expression      ; (define (f . params) e)
+                                                                     ; with defaults:
+                                                                     ; (define f (opt*-lambda
+                                                                     ;   params e))
+                      | '(' Variables? ')' ':=' Expression             ; (define-values vars e)
+                      | RecordDefinition
+                      | DatatypeDefinition
+                      | PatternDefinition
+
+;; Parameters [D1] of functions and lambdas: `(a, b)` maps to `(a b)`, `(a, b, rest...)` to
+;; `(a b . rest)` and `(xs...)` to `xs`. A parameter with a default value is optional:
+;; `(a, b = 1, rest...)` maps to the formals `(a (b 1) . rest)` of `opt*-lambda`. Optional
+;; parameters follow the required ones. Defaults are evaluated at call time, from left to
+;; right, and may refer to the parameters before them. There are no keyword parameters.
+Parameters            = Parameter ( ',' Parameter )* ( ',' ident '...' )? ','?
+                      | ident '...' ','?
+Parameter             = ident ( '=' Expression )?
+
+;; Variables bind multiple values [F3]; they have no defaults.
+Variables             = ident ( ',' ident )* ( ',' ident '...' )? ','?
+                      | ident '...' ','?
+
+;; Records [F4]: `record Point(x, mutable y)` defines the record type `<Point>`, the
+;; constructor `Point`, the predicate `Point?` and field accessors/mutators with hidden
+;; (hygienic) names; fields are accessed with `p.x`. `extends <Point>` derives from a parent
+;; record type; the constructor then takes the parent's fields first. The constructor
+;; follows the deconstruction protocol of `(lispkit datatype)`, so `Point(x, y)` can be used
+;; as a pattern in `match` [F10]:
+;;   (define-record-type (<Point> parent) make Point? (x acc1) (y acc2 mod2))
+;;   (define (Point . args)
+;;     (if (datatype-deconstruction? args)
+;;         (let ((v (cadr args))) (if (Point? v) (list (acc1 v) (acc2 v)) #f))
+;;         (apply make args)))
+RecordDefinition      = 'record' ident '(' Fields? ')' ( 'extends' ident )?
+Fields                = Field ( ',' Field )* ','?
+Field                 = 'mutable'? ident
+
+;; Algebraic datatypes [F10] map to `define-datatype` of `(lispkit datatype)`. The type is
+;; bound to `<Tree>` and the predicate to `Tree?`, as for records; every variant defines a
+;; constructor (and pattern) of the same name. `where` attaches an invariant that is
+;; checked when the constructor is called. Variants without parameters are written with
+;; parentheses everywhere: `Empty()`. A hidden definition registers the parameter names, so
+;; that member access works on datatype values (`n.left`):
+;;   (define tmp (cs-register-datatype! <Tree> (list (list Empty)
+;;                                                   (list Node 'left 'element 'right))))
+;;   datatype Tree {
+;;     case Empty();
+;;     case Node(left, element, right) where Tree?(left) && Tree?(right)
+;;   }
+;;   (define-datatype <Tree> Tree? (Empty) (Node left element right)
+;;     where (and (Tree? left) (Tree? right)))
+DatatypeDefinition    = 'datatype' ident '{' Variant+ '}'
+Variant               = 'case' ident '(' Identifiers? ')' ( 'where' Condition )? Sep?
+
+;; Derived patterns [F10] map to `define-pattern`; they act as patterns and constructors.
+;;   pattern Single(x) := Node(Empty(), x, Empty())
+;;   (define-pattern (Single x) (Node (Empty) x (Empty)))
+PatternDefinition     = 'pattern' ident '(' Identifiers? ')' ':=' VariantPattern
+
+;; -----------------------------------------------------------------------------------------
+;; Expressions [D2]
+;; -----------------------------------------------------------------------------------------
+;;
+;; All forms that start with a keyword (or with lambda formals) and extend as far to the
+;; right as possible are at the lowest level. Using them as operands of binary operators
+;; requires parentheses: `1 + (if a then 2 else 3)`. A dangling `else` belongs to the
+;; nearest `if`; likewise, `catch` and `finally` belong to the nearest `try`.
+
+Expression            = 'let' Definition ( ',' Definition )* 'in' Expression
+                                                                    ; (let () def ... e)
+                      | 'if' Condition 'then' Expression            ; (if c e)
+                      | 'if' Condition 'then' Expression 'else' Expression
+                                                                    ; (if c e1 e2)
+                      | 'while' Condition ( 'unless' ident )? 'do' Expression
+                                                                    ; (while c [unless id] e)
+                      | ForLoop                                     ; [F2]
+                      | TryExpression                               ; [F8]
+                      | 'throw' Expression                          ; (raise e) [F8]
+                      | Formals '=>' Expression                     ; (lambda formals e)
+                      | '=>' Expression                             ; (lambda () e)
+                      | Target '=' Expression                       ; assignment, see Target
+                      | Disjunction
+
+Formals               = ident                                       ; (x)
+                      | '(' Parameters? ')'                         ; params
+
+;; Assignment targets [D9, F3, F4]
+Target                = ident                                       ; (set! x e)
+                      | Postfix '[' Expression ']'                  ; (multi-set! obj sel e)
+                      | Postfix '.' ident                           ; (member-set! obj 'id e)
+                      | '(' Variables ')'                           ; multiple values [F3]:
+                                                                    ; (let-values ((tmps e))
+                                                                    ;   (set! x tmp) ...)
+
+Condition             = Disjunction
+
+;; -----------------------------------------------------------------------------------------
+;; For loops [F2] and comprehensions [F7]
+;; -----------------------------------------------------------------------------------------
+;;
+;; A for header has one or more clauses, which advance in parallel; the iteration ends as
+;; soon as one clause is exhausted, the `while` test is false or the `until` test is true.
+;; The optional `if` filter skips the elements for which its condition is false. A for
+;; loop is evaluated for its effect; its value is void. `unless ident` binds a break
+;; procedure as in `while`.
+;;
+;;   for x in xs do ...                          each element of a list, vector, string,
+;;                                               bytevector, hashtable or range
+;;   for (k, v) in table do ...                  pair elements, destructured: k is the car,
+;;                                               v the cdr; hashtable entries are pairs
+;;                                               (key . value), cells (id . value)
+;;   for i from 1 to 10 do ...                   1, 2, ..., 10
+;;   for i from 0 below n by 2 do ...            0, 2, 4, ... while i < n
+;;   for i from 10 above 0 by -1 do ...          10, 9, ..., 1
+;;   for i from 0, x in xs while x > 0 do ...    parallel clauses with an end test
+;;   for x in xs if odd?(x) do ...               filter
+;;   for p = first then next(p) until p == [] do ...
+;;
+;; Mapping: a named-let loop over iterators of the `(lispkit cs)` prelude
+;; (`make-iterator`), wrapped in a `call/cc` when `unless` is used.
+
+ForLoop               = ForHeader ( 'unless' ident )? 'do' Expression
+ForHeader             = 'for' ForClause ( ',' ForClause )* ForTest? ForFilter?
+ForClause             = ForVariables 'in' Condition                 ; collection clause
+                      | ident 'from' Condition ForBound? ( 'by' Condition )?
+                                                                    ; numeric clause
+                      | ident '=' Condition 'then' Condition        ; explicit step clause
+ForVariables          = ident
+                      | '(' ident ',' ident ')'                     ; (car . cdr) of a pair
+ForBound              = ( 'to' | 'below' | 'above' ) Condition
+ForTest               = 'while' Condition
+                      | 'until' Condition
+ForFilter             = 'if' Condition
+
+;; Comprehensions [F7] are collection literals whose single element is followed by one or
+;; more for headers. Several headers nest (the last one varies fastest); the clauses within
+;; one header advance in parallel. The bracket determines the kind of collection:
+;;
+;;   [x * x for x in xs if odd?(x)]              list
+;;   #[f(x) for x in xs]                         growable vector
+;;   #u8[b for b in bytes while b != 0]          bytevector
+;;   [(k): v for (k, v) in table if v > 0]       map (an identifier key would be a symbol)
+;;   [[x, y] for x in xs for y in ys]            nested iteration
+;;   [xs... for xs in xss]                       spread elements are appended (flattening)
+;;   sum(x * x for x in xs)                      generator argument: sum([x * x for x in xs])
+;;
+;; Mapping: the same loop as for `for`, adding each element to an accumulator.
+
+Comprehension         = ForHeader+
+
+;; -----------------------------------------------------------------------------------------
+;; Error handling [F8]
+;; -----------------------------------------------------------------------------------------
+;;
+;; `try e catch err => handler` evaluates `e`; if `e` raises an object, it is bound to `err`
+;; and the first `catch` clause whose condition holds is evaluated. If no clause applies,
+;; the object is raised again. `finally` is evaluated when control leaves the try
+;; expression, normally or by an exception.
+;;
+;;   try e catch err if c => h1 catch err => h2
+;;   (guard (err (c h1) (#t h2)) e)
+;;   try e catch err => h finally f
+;;   (dynamic-wind (lambda () #f) (lambda () (guard (err (#t h)) e)) (lambda () f))
+;;
+;; `throw e` raises the value of `e` (see `Expression`): `(raise e)`. It never returns. The
+;; operand is required; there is no bare `throw` that re-raises.
+
+TryExpression         = 'try' Expression CatchClause+ FinallyClause?
+                      | 'try' Expression FinallyClause
+CatchClause           = 'catch' ident ( 'if' Condition )? '=>' Expression
+FinallyClause         = 'finally' Expression
+
+;; -----------------------------------------------------------------------------------------
+;; Operators [D3-D6]
+;; -----------------------------------------------------------------------------------------
+;;
+;; From lowest to highest precedence:
+;;
+;;   ||  or  ∨                  left       (or a b)            returns the deciding operand
+;;   &&  and  ∧                 left       (and a b)           returns the deciding operand
+;;   not                        prefix     (not a)
+;;   ==  !=  ≠                  none       (cs-equal? a b), (not (cs-equal? a b))
+;;   <  <=  >  >=  ≤  ≥         chained    (cs-less? a b), (cs-less-equal? a b),
+;;                                         (cs-greater? a b), (cs-greater-equal? a b);
+;;                                         a < b <= c: (and (cs-less? a b) (cs-less-equal? b c)),
+;;                                         evaluating b once; (cs-less? a b c) if all are equal
+;;   ::                         right      (cons a b)
+;;   &                          left       (cs-append a b)
+;;   +  -  −                    left       (+ a b), (- a b)
+;;   *  /  %  mod  rem  ×  ÷    left       (* a b), (/ a b), (floor-remainder a b),
+;;                                         (modulo a b), (remainder a b)
+;;   -  −  +  !  ¬              prefix     (- a), (+ a), (not a)
+;;   ^  **                      right      (expt a b); binds tighter than a prefix operator
+;;                                         on its left: -2 ^ 2 is -4, 2 ^ -1 is 1/2
+;;   call  index  member        postfix    f(x), xs[i], p.x
+;;
+;; A prefix `-` or `+` applied to a numeric literal is folded into the literal.
+;;
+;; `cs-equal?` compares numbers with `=` and date-times with `date-time=?` (the same point
+;; in time), also inside lists, vectors and maps, treats fixed and growable vectors alike,
+;; and compares everything else like `equal?`. The ordering procedures compare real numbers
+;; of any representation with each other, strings with strings, characters with characters
+;; (by Unicode code points) and date-times with date-times (by point in time) [F13]; any
+;; other combination, including complex numbers with a non-zero imaginary part, is an
+;; error [D5].
+
+Disjunction           = Conjunction ( ( '||' | 'or' | '∨' ) Conjunction )*
+Conjunction           = Negation ( ( '&&' | 'and' | '∧' ) Negation )*
+Negation              = 'not' Negation
+                      | Equality
+Equality              = Comparison ( ( '==' | '!=' | '≠' ) Comparison )?
+Comparison            = ConsExpression ( ( '<' | '<=' | '>' | '>=' | '≤' | '≥' ) ConsExpression )*
+ConsExpression        = Concatenation ( '::' ConsExpression )?
+Concatenation         = Sum ( '&' Sum )*
+Sum                   = Product ( ( '+' | '-' | '−' ) Product )*
+Product               = Unary ( ( '*' | '/' | '%' | 'mod' | 'rem' | '×' | '÷' ) Unary )*
+Unary                 = ( '-' | '−' | '+' | '!' | '¬' ) Unary
+                      | Power
+Power                 = Postfix ( ( '^' | '**' ) Unary )?
+
+;; -----------------------------------------------------------------------------------------
+;; Postfix expressions [D9, F4, F5]
+;; -----------------------------------------------------------------------------------------
+
+Postfix               = Primary Suffix*
+Suffix                = '(' Arguments? ')'                          ; (f arg ...), see Argument
+                      | '[' Expression ']'                          ; (multi-ref obj sel)
+                      | '.' ident                                   ; (member-ref obj 'id)
+                      | '.' Reference                               ; reference in sheet obj
+                      | '(' Expression Comprehension ')'            ; generator argument [F7]:
+                                                                    ; (f list-comprehension)
+
+;; A spread argument `xs...` passes the elements of a list: `f(a, xs...)` maps to
+;; `(apply f a xs)`; spreads in other positions map to `(apply f (append ...))`.
+;; An argument or element cannot be an unparenthesized assignment: `f(x = 1)` is an error
+;; (there are no keyword arguments), `f((x = 1))` is valid. `x = e` in an argument list is
+;; only valid when the call turns out to be a function header, as a default [P1, D1].
+Arguments             = Argument ( ',' Argument )* ','?
+Argument              = Expression
+                      | Expression '...'
+
+;; -----------------------------------------------------------------------------------------
+;; Primary expressions
+;; -----------------------------------------------------------------------------------------
+
+Primary               = Literal
+                      | ident                                       ; variable reference
+                      | Reference                                   ; in the current sheet
+                      | '(' Expression ')'                          ; grouping
+                      | '(' Arguments ')'                           ; (values e ...) [F3], if
+                                                                    ; not a single Expression
+                      | Block
+                      | List
+                      | Vector
+                      | Bytevector
+                      | Map
+                      | Switch
+                      | Match
+                      | Table
+                      | Quote
+                      | '@(' SExprList ')'                          ; s-expression, as is [L7]
+                      | date-literal                                ; (date-time ...) [F13]
+                      | 'Self'                                      ; (current-sheet), only
+                                                                    ; with references [F12]
+
+Literal               = cs-number | boolean | 'true' | 'false' | character | string
+
+;; Spreadsheet references [F5]. Columns and rows are zero-based; `abs` arguments are #t for
+;; coordinates marked with `$`; whole columns and rows have #f in place of the missing
+;; coordinate. `sheet` is #f for the current sheet (also for `Self.A1`), or the sheet
+;; object for `obj.A1`.
+;; Sheets and cells are read-only: references are never assignment targets. Sheets are
+;; host objects; named tables within a sheet are data frames, always reached through
+;; their sheet: `Data.Sales`, or `Self.Sales` on the current sheet [F12].
+;;   A1, $B$3                 (cell-ref sheet col row col-abs row-abs), e.g. $B$3 is
+;;                            (cell-ref #f 1 2 #t #t)
+;;                            the cell's value; void for an empty cell
+;;   A1:C9, B*, B*:D*, *3     (range-ref sheet col1 row1 col2 row2
+;;                                       col1-abs row1-abs col2-abs row2-abs)
+;;                            a `cell-range` record of the prelude
+;; Iterating over a range yields cell objects, pairs `(id . value)`, in row-major order;
+;; `id` is a prelude `cell-id` record, and empty cells are included with a void value.
+Reference             = cellref | colref | rowref | range
+
+;; Blocks [D8, D17]: a block without definitions maps to `(begin e ...)`, a block with
+;; definitions to `(let () ...)` with nested scopes as described for `Body`; a block that
+;; is the entire body of a function or lambda is spliced into the body. `{}` maps to
+;; `(void)`.
+Block                 = '{' Body? '}'
+
+;; Collections [F1, D10, F7]. Elements may be spread: `[a, xs...]` maps to `(cons* a xs)`;
+;; spreads in other positions map to `append`. All vectors created by CS syntax are
+;; growable. An element that is a for loop is an error (`[for x in xs do f(x)]` would be a
+;; list containing void); the parser suggests the comprehension `[f(x) for x in xs]`.
+List                  = '[' Elements? ']'                           ; (list e ...), '()
+                      | '[' Element Comprehension ']'
+Vector                = '#[' Elements? ']'                          ; (gvector e ...)
+                      | '#[' Element Comprehension ']'
+Bytevector            = '#u8[' Elements? ']'                        ; (bytevector e ...)
+                      | '#u8[' Element Comprehension ']'
+Elements              = Element ( ',' Element )* ','?
+Element               = Expression
+                      | Expression '...'
+
+;; Maps [D10] are mutable `equal?`-based hashtables (keys are not compared with `cs-equal?`,
+;; so `1` and `1.0` are different keys); their entry order is unspecified. An identifier
+;; key denotes a symbol; other expressions can be used as keys if parenthesized: `[(k): v]`.
+;;   (alist->equal-hashtable (list (cons key value) ...))
+Map                   = '[' ':' ']'                                 ; empty map
+                      | '[' Mapping ( ',' Mapping )* ','? ']'
+                      | '[' Mapping Comprehension ']'
+Mapping               = MapKey ':' Expression
+MapKey                = ident                                       ; 'ident
+                      | Literal
+                      | '(' Expression ')'
+
+;; Switch [D7]: the subject is evaluated once and compared with `cs-equal?`; a case
+;; matches if any of its labels matches. Without `default`, an unmatched switch is void.
+;;   (let ((tmp subject)) (cond ((or (cs-equal? tmp l1) ...) body) ... (else default)))
+Switch                = 'switch' Condition '{' Case* DefaultCase? '}'
+Case                  = 'case' Expressions ':' Body
+DefaultCase           = 'default' ':' Body
+
+;; Match [F10]: the subject is evaluated once and matched against the patterns of the
+;; cases in order; the body of the first case with a matching pattern (any of its
+;; alternatives) and a true `if` guard is evaluated. Without `default`, a value that matches
+;; no case is an error ("no matching case"), as in `(lispkit datatype)`.
+;;   match t { case Empty(): []; case Node(l, e, r) if x < e: f(l); default: g() }
+;;   (match t ((Empty) '()) ((Node l e r) where (< x e) (f l)) (else (g)))
+Match                 = 'match' Condition '{' MatchCase+ DefaultCase? '}'
+MatchCase             = 'case' Pattern ( ',' Pattern )* ( 'if' Condition )? ':' Body
+                                                                    ; alternatives: (or p ...)
+
+;; Patterns [F10]. Literals and values are compared with `equal?`. Pattern variables are
+;; bound in the guard and the body; all alternatives of a case must bind the same variables.
+Pattern               = ConsPattern ( 'as' ident )?                 ; (p as v)
+ConsPattern           = SimplePattern ( '::' SimplePattern )*       ; x :: y :: rest is
+                                                                    ; (list x y . rest); the
+                                                                    ; last element is an
+                                                                    ; ident or a ListPattern
+SimplePattern         = ident                                       ; variable; `_` is the
+                                                                    ; wildcard
+                      | LiteralPattern
+                      | '(' Expression ')'                          ; value: (unquote e)
+                      | ListPattern
+                      | VariantPattern
+LiteralPattern        = Literal                                     ; number, string, char,
+                                                                    ; boolean
+                      | ( '-' | '−' ) cs-number                     ; negative number
+                      | "'" ident                                   ; (quote sym)
+                      | "'(" SExprList ')'                          ; (quote (datum ...))
+ListPattern           = '[' ']'                                     ; (list)
+                      | '[' Pattern ( ',' Pattern )* ( ',' ident '...' )? ','? ']'
+                                                                    ; (list p ... . rest)
+                      | '[' ident '...' ']'                         ; (list . rest)
+VariantPattern        = ident '(' ( Pattern ( ',' Pattern )* ','? )? ')'
+                                                                    ; (constr p ...) for
+                                                                    ; variants, derived
+                                                                    ; patterns and records
+                                                                    ; defined in CS
+
+;; Tables [F11] are immutable data frames of `(lispkit data-frame)`. The header names the
+;; columns, optionally with a column type; the rows follow, separated by `;`. A void value
+;; (`{}`) denotes a missing value. Column types are inferred unless given. Rows are
+;; numbered from 0, like all CS indices.
+;;   #table[name, age: integer; "Alice", 34; "Bob", {}]
+;;   (cs-table '("name" "age") (list (list "Alice" 34) (list "Bob" (void)))
+;;             '(("age" . integer)))
+;; Rows can also be produced by a comprehension whose elements are lists:
+;;   #table[x, square; [i, i * i] for i from 1 to 10]
+Table                 = '#table[' TableHeader ( ';' TableRows )? ']'
+TableHeader           = ColumnSpec ( ',' ColumnSpec )* ','?
+ColumnSpec            = ( ident | string ) ( ':' ident )?
+TableRows             = TableRow ( ';' TableRow )* ';'?
+                      | Element Comprehension
+TableRow              = Element ( ',' Element )* ','?
+
+;; Quote [D11]
+Quote                 = "'" ident                                   ; (quote sym)
+                      | "'" Literal                                 ; literal
+                      | "'(" SExprList ')'                          ; (quote (datum ...))
+
+;; The content of an R7RS list (Part 3), scanned in s-expression mode [L7].
+SExprList             = datum*
+                      | datum+ '.' datum
+
+
+;; =========================================================================================
+;; Part 3: R7RS external representations (R7RS draft 7, section 7.1.2)
+;; =========================================================================================
+;;
+;; A datum is what the `read` procedure successfully parses. Tokens are the R7RS tokens of
+;; Part 1.1 (s-expression mode). LispKit's reader accepts a superset (e.g. `#g(...)`).
+
+datum                 = simple-datum | compound-datum
+                      | label '=' datum | label '#'
+simple-datum          = boolean | number | character | string | symbol | bytevector
+symbol                = identifier
+compound-datum        = list | vector | abbreviation
+list                  = '(' datum* ')' | '(' datum+ '.' datum ')'
+abbreviation          = abbrev-prefix datum
+abbrev-prefix         = "'" | '`' | ',' | ',@'
+vector                = '#(' datum* ')'
+label                 = '#' digit-10+
