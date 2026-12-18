@@ -148,10 +148,10 @@ public final class CSNativeLibrary: NativeLibrary {
     return .makeBoolean(obj is CSFormula)
   }
 
-  /// `current-sheet()` returns the current sheet (`Self`).
+  /// `current-sheet()` returns the current sheet (`self`).
   private func currentSheet() throws -> Expr {
     guard let sheet = try self.csContext().currentSheet else {
-      throw RuntimeError.custom("error", "there is no current sheet; Self and references " +
+      throw RuntimeError.custom("error", "there is no current sheet; self and references " +
                                 "without a sheet can only be used in formulas", [])
     }
     return .object(sheet)
@@ -325,7 +325,10 @@ public final class CSNativeLibrary: NativeLibrary {
     } catch {
       throw RuntimeError.os(error)
     }
-    let parsed = cs.parse(program: source, options: cs.currentOptions ?? .program)
+    // CS files are always in CS syntax; references are enabled as in the calling code
+    var options = cs.currentOptions ?? .program
+    options.syntax = .cs
+    let parsed = cs.parse(program: source, options: options)
     let (exprs, diagnostics) = cs.translate(parsed)
     if let error = diagnostics.first(where: { $0.isError }) {
       throw error.runtimeError(sourceId: self.context.sources.obtainSourceId(for: url))

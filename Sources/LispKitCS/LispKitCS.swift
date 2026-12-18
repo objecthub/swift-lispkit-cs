@@ -8,23 +8,42 @@
 import Foundation
 import LispKit
 
-/// Options for parsing a piece of LispKit CS code. They are passed with every call that
-/// parses code, since one CS context parses both programs and cell formulas.
+/// The syntax of a piece of code: LispKit CS, or plain LispKit (Scheme) syntax.
+public enum CSSyntax: Equatable, Hashable {
+
+  /// Conventional syntax, as specified in `Grammar.bnf`
+  case cs
+
+  /// Plain LispKit syntax: s-expressions as read by LispKit's own parser. With spreadsheet
+  /// references enabled, reference symbols such as `A1` and `Data.B2:C5` read cells (see
+  /// `CSLispKitTranslator`).
+  case lispkit
+}
+
+/// Options for parsing a piece of code. They are passed with every call that parses code,
+/// since one CS context parses programs and cell formulas in both syntaxes.
 public struct CSOptions: Equatable {
 
-  /// Enables spreadsheet references such as `A1`, `B*`, `A1:C3` and `Self` (F5, F12).
-  /// Otherwise, these are plain identifiers.
+  /// The syntax of the code
+  public var syntax: CSSyntax
+
+  /// Enables spreadsheet references such as `A1`, `B*`, `A1:C3` and `self` (F5, F12).
+  /// Otherwise, these are plain identifiers (symbols in LispKit syntax).
   public var referencesEnabled: Bool
 
-  public init(referencesEnabled: Bool = false) {
+  public init(syntax: CSSyntax = .cs, referencesEnabled: Bool = false) {
+    self.syntax = syntax
     self.referencesEnabled = referencesEnabled
   }
 
-  /// The default options for programs: without spreadsheet references
-  public static let program = CSOptions(referencesEnabled: false)
+  /// The default options for programs: CS syntax without spreadsheet references
+  public static let program = CSOptions(syntax: .cs, referencesEnabled: false)
 
-  /// The default options for cell formulas: with spreadsheet references
-  public static let formula = CSOptions(referencesEnabled: true)
+  /// The default options for cell formulas: CS syntax with spreadsheet references
+  public static let formula = CSOptions(syntax: .cs, referencesEnabled: true)
+
+  /// The options for cell formulas in LispKit syntax, with spreadsheet references
+  public static let lispkitFormula = CSOptions(syntax: .lispkit, referencesEnabled: true)
 }
 
 ///
@@ -181,10 +200,17 @@ public final class CSContext {
     return (exprs, diagnostics.all)
   }
 
-  /// Compiles a CS program into LispKit expressions; throws the first error.
+  /// Compiles a program into LispKit expressions, one per top-level item; throws the first
+  /// error. The syntax of the program is given by `options`.
   public func compile(program: String,
                       sourceId: UInt16 = SourceManager.consoleSourceId,
                       options: CSOptions = .program) throws -> [Expr] {
+    if options.syntax == .lispkit {
+      let translator = CSLispKitTranslator(core: self.core,
+                                           referencesEnabled: options.referencesEnabled)
+      return try CSLispKitTranslator.parse(program, symbols: self.context.symbols,
+                                           sourceId: sourceId).map(translator.translate)
+    }
     let (exprs, diagnostics) = self.translate(self.parse(program: program, options: options))
     if let error = diagnostics.first(where: { $0.isError }) {
       throw error.runtimeError(sourceId: sourceId)
@@ -192,10 +218,14 @@ public final class CSContext {
     return exprs
   }
 
-  /// Compiles a CS formula into a LispKit expression; throws the first error.
+  /// Compiles a formula into a LispKit expression; throws the first error. The syntax of
+  /// the formula is given by `options`.
   public func compile(formula: String,
                       sourceId: UInt16 = SourceManager.consoleSourceId,
                       options: CSOptions = .formula) throws -> Expr {
+    if options.syntax == .lispkit {
+      return try self.compile(lispkitFormula: formula, sourceId: sourceId, options: options).0
+    }
     let (expr, parseDiagnostics) = self.parse(formula: formula, options: options)
     let diagnostics = CSDiagnostics()
     diagnostics.append(parseDiagnostics)
@@ -207,6 +237,29 @@ public final class CSContext {
       throw error.runtimeError(sourceId: sourceId)
     }
     return result
+  }
+
+  /// Compiles a formula in LispKit syntax, which consists of exactly one datum, and returns
+  /// it with its translator, which knows its references.
+  private func compile(lispkitFormula formula: String,
+                       sourceId: UInt16,
+                       options: CSOptions) throws -> (Expr, CSLispKitTranslator) {
+    let data = try CSLispKitTranslator.parse(formula, symbols: self.context.symbols,
+                                             sourceId: sourceId)
+    guard data.count == 1 else {
+      var pos = SourcePosition(sourceId, UInt16(1), UInt16(1))
+      if data.count > 1, case .syntax(let p, _) = data[1] {
+        pos = p
+      }
+      throw RuntimeError.custom("syntax error",
+                                data.isEmpty ? "empty formula"
+                                             : "a formula consists of a single expression; " +
+                                               "use (begin ...) for a sequence",
+                                []).at(pos)
+    }
+    let translator = CSLispKitTranslator(core: self.core,
+                                         referencesEnabled: options.referencesEnabled)
+    return (translator.translate(data[0]), translator)
   }
 
   // MARK: - Evaluation
@@ -284,8 +337,8 @@ public final class CSContext {
 
   // MARK: - Sheets and formulas [F5, F12]
 
-  /// The sheet that `Self` and references without a sheet denote outside of formula
-  /// evaluations, e.g. in a REPL with a sheet. Nil by default: then `Self` and such
+  /// The sheet that `self` and references without a sheet denote outside of formula
+  /// evaluations, e.g. in a REPL with a sheet. Nil by default: then `self` and such
   /// references are errors outside of formulas.
   public var defaultSheet: CSSheet? = nil
 
@@ -333,18 +386,34 @@ public final class CSContext {
     environment.define(self.context.symbols.intern(sheet.name), as: .object(sheet))
   }
 
-  /// Parses and translates `source`, a formula without a leading `=`, for evaluation in
-  /// `env` (by default, `environment`). Spreadsheet references are enabled. Syntax errors
-  /// are thrown.
+  /// Parses and translates `source`, a formula without its leading `=` or `#=`, for
+  /// evaluation in `env` (by default, `environment`). `options` give the syntax of the
+  /// formula and whether references are enabled: `.formula` for CS syntax and
+  /// `.lispkitFormula` for LispKit syntax. Syntax errors are thrown.
   public func makeFormula(_ source: String,
+                          options: CSOptions = .formula,
                           in env: Env? = nil,
                           sourceId: UInt16 = SourceManager.consoleSourceId) throws -> CSFormula {
     guard let environment = try (env ?? self.environment).environment else {
       throw RuntimeError.custom("error", "formulas need a global environment", [])
     }
-    let expr = try self.compile(formula: source, sourceId: sourceId, options: .formula)
+    if options.syntax == .lispkit {
+      let (expr, translator) = try self.compile(lispkitFormula: source,
+                                                sourceId: sourceId,
+                                                options: options)
+      let references = translator.formulaReferences(in: source)
+      return CSFormula(source: source,
+                       syntax: .lispkit,
+                       references: references ?? [],
+                       relocatable: references != nil,
+                       expr: expr,
+                       environment: environment)
+    }
+    let expr = try self.compile(formula: source, sourceId: sourceId, options: options)
     return CSFormula(source: source,
-                     references: self.references(in: source),
+                     syntax: .cs,
+                     references: options.referencesEnabled ? self.references(in: source) : [],
+                     relocatable: true,
                      expr: expr,
                      environment: environment)
   }
@@ -490,6 +559,30 @@ public final class CSContext {
   /// Records `dependency` for the innermost formula evaluation in progress.
   internal func record(_ dependency: CSDependency) {
     self.formulaFrames.last?.record(dependency)
+  }
+
+  // MARK: - Printing
+
+  /// Returns the written form of `expr` in `syntax`: CS syntax (`CSPrinter`) or LispKit's
+  /// own written form. Hosts write the values of formulas in the syntax of the formula.
+  public func write(_ expr: Expr, syntax: CSSyntax = .cs) -> String {
+    switch syntax {
+      case .cs:
+        return self.printer.write(expr)
+      case .lispkit:
+        return expr.description
+    }
+  }
+
+  /// Returns the display form of `expr` in `syntax`: CS syntax (`CSPrinter`) or LispKit's
+  /// display form, as `display` writes it.
+  public func display(_ expr: Expr, syntax: CSSyntax = .cs) -> String {
+    switch syntax {
+      case .cs:
+        return self.printer.display(expr)
+      case .lispkit:
+        return expr.unescapedDescription
+    }
   }
 
   // MARK: - Errors

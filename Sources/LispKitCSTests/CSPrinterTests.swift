@@ -86,7 +86,7 @@ import LispKit
     // Names that are references when references are enabled are written with backquotes,
     // so that the written form reads back with and without references
     let printer = CSPrinter(symbols: self.cs.context.symbols)
-    for name in ["A1", "$B$3", "B*", "*3", "Self"] {
+    for name in ["A1", "$B$3", "B*", "*3", "self"] {
       #expect(printer.write(.symbol(self.cs.context.symbols.intern(name))) == "'`\(name)`")
     }
     #expect(printer.write(.symbol(self.cs.context.symbols.intern("total"))) == "'total")

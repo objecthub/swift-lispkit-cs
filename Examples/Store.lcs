@@ -22,23 +22,23 @@ show(label, value) := { display(label & ": "); cs-write(value); newline() }
 numbers(xs) := [x for x in (if cell-range?(xs) then range-values(xs) else xs) if !void?(x)]
 sum(xs) := { s := 0; for x in numbers(xs) do s = s + x; s }
 
-// 2. Functions that the formulas of the sheet call. `Self` is the sheet of the formula
+// 2. Functions that the formulas of the sheet call. `self` is the sheet of the formula
 //    being evaluated, so they work for any sheet with the tables `Products` and `Orders`.
 
-prices() := [(p[0]): p[3] for p in Self.Products]
-names() := [(p[0]): p[1] for p in Self.Products]
+prices() := [(p[0]): p[3] for p in self.Products]
+names() := [(p[0]): p[1] for p in self.Products]
 
 line-total(order, prices) := match order {
   case [_, sku, quantity, _]: if void?(quantity) then 0 else quantity * prices[sku]
 }
 
-revenue() := { ps := prices(); sum([line-total(o, ps) for o in Self.Orders]) }
+revenue() := { ps := prices(); sum([line-total(o, ps) for o in self.Orders]) }
 
-bulk-orders() := length([o for o in Self.Orders if !void?(o[2]) && o[2] >= B5])
+bulk-orders() := length([o for o in self.Orders if !void?(o[2]) && o[2] >= B5])
 
 best-seller() := {
   units := [:]
-  for o in Self.Orders do if !void?(o[2]) then units[o[1]] = multi-ref(units, o[1], 0) + o[2]
+  for o in self.Orders do if !void?(o[2]) then units[o[1]] = multi-ref(units, o[1], 0) + o[2]
   best := {}
   for (sku, n) in units do if best == {} || n > units[best] then best = sku
   names()[best]
@@ -46,7 +46,7 @@ best-seller() := {
 
 // 3. The sheet and its settings
 
-show("Current sheet", Self)
+show("Current sheet", self)
 show("Title", A1)
 show("Tax rate", B4)
 show("Same cell", Store.B4 == B4)
@@ -54,32 +54,33 @@ show("Settings", range->table(A3:B5))
 
 // 4. The tables of the sheet
 
-show("Product columns", table-columns(Self.Products))
-show("Number of orders", table-size(Self.Orders))
-show("First order", Self.Orders[0])
-show("Quantities", Self.Orders.quantity)
-show("Regions", Self.Orders.region)
+show("Product columns", table-columns(self.Products))
+show("Number of orders", table-size(self.Orders))
+show("First order", self.Orders[0])
+show("Quantities", self.Orders.quantity)
+show("Regions", self.Orders.region)
 
 // 5. Joining the tables: the total of every order, with the price from Products
 
 ps := prices()
-totals := table-with-column(Self.Orders, "total", [line-total(o, ps) for o in Self.Orders])
+totals := table-with-column(self.Orders, "total", [line-total(o, ps) for o in self.Orders])
 show("Largest orders", table-select(table-sort(totals, "total" :: 'descending),
                                     ["order", "sku", "total"]))
 
-// 6. The formulas of the sheet, which call the functions above when they are read
+// 6. The formulas of the sheet, which call the functions above when they are read; the
+//    formula of B14 is written in LispKit syntax: #=(/ (revenue) B8)
 
-for (id, label) in A8:A13 do {
+for (id, label) in A8:A14 do {
   display(cell-name(id) & " " & label & ": ")
-  cs-write(cell-ref(cell-id(Self, 1, id.row)))
+  cs-write(cell-ref(cell-id(self, 1, id.row)))
   newline()
 }
 
 // 7. A derived table: revenue per category, sorted
 
-categories := [(p[0]): p[2] for p in Self.Products]
+categories := [(p[0]): p[2] for p in self.Products]
 per-category := [:]
-for o in Self.Orders do {
+for o in self.Orders do {
   category := categories[o[1]]
   per-category[category] = multi-ref(per-category, category, 0) + line-total(o, ps)
 }
@@ -88,5 +89,5 @@ show("Revenue per category", table-sort(by-category, "revenue" :: 'descending))
 
 // 8. Errors: a missing table, and arithmetic on an empty cell
 
-show("Returns", try Self.Returns catch e => error-object-message(e))
+show("Returns", try self.Returns catch e => error-object-message(e))
 show("Empty cell", try A2 + 1 catch e => "error")

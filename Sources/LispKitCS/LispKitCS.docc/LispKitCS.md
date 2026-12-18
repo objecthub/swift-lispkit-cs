@@ -47,15 +47,19 @@ one per document, creates them with ``CSContext/makeEnvironment(importing:)``, w
 imports `(lispkit cs)` and the given libraries, and passes them to `eval`; Scheme files are
 then loaded into them with `load(path, env)`, and CS files with `cs-load`.
 
-Whether spreadsheet references (`A1`, `B2:C5`, `Self`) are recognized is decided for each
+Whether spreadsheet references (`A1`, `B2:C5`, `self`) are recognized is decided for each
 piece of code with ``CSOptions``: programs are parsed without references by default
 (``CSOptions/program``) and cell formulas with references (``CSOptions/formula``), so
-the same CS context serves both.
+the same CS context serves both. ``CSOptions`` also give the syntax of the code
+(``CSSyntax``): formulas and programs can be written in plain LispKit syntax, where symbols
+shaped like references, such as `A1` and `Data.B2:B9`, read cells
+(``CSOptions/lispkitFormula``, ``CSLispKitTranslator``). Users enter such formulas with
+`#=` instead of `=`.
 
 Spreadsheets implement their sheets as subclasses of ``CSSheet``, which answer CS's reads of
 cells, used areas and named tables from the application's own model, and bind them by name
 with ``CSContext/bind(sheet:in:)``. A cell formula is compiled once with
-``CSContext/makeFormula(_:in:sourceId:)`` and evaluated with
+``CSContext/makeFormula(_:options:in:sourceId:)`` and evaluated with
 ``CSContext/evaluate(_:sheet:column:row:)``, which returns a ``CSFormulaResult``: the value
 or the error, and the cells, ranges and tables the evaluation read (``CSDependency``). A
 sheet returns a formula cell whose value is not yet known as ``CSCell/pending(_:)``; CS
@@ -68,6 +72,7 @@ let book = try CSWorkbook(cs: cs)
 let sheet = try book.addSheet(named: "Data", csv: "Price,Qty\n1.5,10\n12,2")
 try sheet.set("C2", to: "=A2 * B2")
 let result = try sheet.result("C2")   // 15.0, depends on Data.A2 and Data.B2
+try sheet.set("C3", to: "#=(* A3 B3)")  // a formula in LispKit syntax: 24
 ```
 
 Parsing never throws: ``CSContext/parse(program:)`` returns the syntax tree together with
@@ -88,8 +93,8 @@ Names introduced by the translation are qualified with the CS core environment
 of CS syntax. The runtime support lives in the Scheme library `(lispkit cs runtime)`, which
 is shipped with this framework; CS programs import its public part, `(lispkit cs)`, by
 default. Its procedure `cs-load(path)` loads a CS file into the environment of the CS
-code that calls it (``CSContext/currentEnvironment``), and parses it with the options of
-that code (``CSContext/currentOptions``).
+code that calls it (``CSContext/currentEnvironment``), and parses it in CS syntax, with
+references enabled as in that code (``CSContext/currentOptions``).
 
 ## Topics
 
@@ -97,7 +102,9 @@ that code (``CSContext/currentOptions``).
 
 - ``CSContext``
 - ``CSOptions``
+- ``CSSyntax``
 - ``CSCoreEnvironment``
+- ``CSLispKitTranslator``
 
 ### Sheets and formulas
 

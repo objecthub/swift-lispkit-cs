@@ -85,7 +85,7 @@ import LispKit
   @Test func formulas() {
     let formulas = [
       "sum(A1:A10) / count(Data.B2:B20)",
-      "sum(Self.Sales.amount) - sum(Budget.Costs.amount)",
+      "sum(self.Sales.amount) - sum(Budget.Costs.amount)",
       "average(C*) + max(*3)",
       "[v * 2 for (id, v) in $A$1:$A$5 if !void?(v) && v > 0]"
     ]

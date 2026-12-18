@@ -1191,7 +1191,7 @@ public final class CSParser {
           case "false":
             self.advance()
             return .literal(.false, token.pos)
-          case "Self":
+          case "self":
             self.advance()
             return .selfSheet(token.pos)
           case "switch":

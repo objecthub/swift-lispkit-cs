@@ -45,7 +45,7 @@ import LispKit
   /// Spreadsheet formulas (parsed with references enabled)
   static let formulas = [
     "sum(A1:A10) / count(Data.B2:B20)",
-    "sum(Self.Sales.amount) - sum(Budget.Costs.amount)",
+    "sum(self.Sales.amount) - sum(Budget.Costs.amount)",
     "average(C*) + max(*3) + $A$1",
     "[v * 2 for (id, v) in $A$1:$A$5 if !void?(v) && v > 0]",
   ]
@@ -58,7 +58,7 @@ import LispKit
     "match", "case", "default", "switch", "try", "catch", "finally", "throw", "let",
     "record", "datatype", "pattern", "where", "extends", "import", "as", "only", "mutable",
     "x", "f(", "1", "2.5", "\"s", "\"str\"", "#\\a", "`", "#date[", "2024-01-15]", "/*",
-    "*/", "//", "A1", "$B$2", ":C3", "Self", "true", "_", "−", "¬", "≤", "\u{0}", "é",
+    "*/", "//", "A1", "$B$2", ":C3", "self", "true", "_", "−", "¬", "≤", "\u{0}", "é",
   ]
 
   /// The diagnostics of `source` must lie within the source and be limited in number.

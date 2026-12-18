@@ -15,6 +15,7 @@ A10 Revenue: 1578.0
 A11 Revenue with tax: 1704.24
 A12 Bulk orders: 2
 A13 Best seller: "Notebook"
+A14 Average order: 197.25
 Revenue per category: #table[category, revenue; "Furniture", 1223.0; "Lighting", 197.5; "Paper", 157.5]
 Returns: "sheet \"Store\" has no table \"Returns\""
 Empty cell: "error"

@@ -388,7 +388,7 @@ public final class CSScanner {
       self.advance()
     }
     let word = self.text(from: start)
-    if self.referencesEnabled && word == "Self" {
+    if self.referencesEnabled && word == "self" {
       return self.makeToken(.keyword, word, from: start, pos)
     }
     if CSScanner.keywords.contains(word) {

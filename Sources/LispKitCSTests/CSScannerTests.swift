@@ -17,8 +17,8 @@ import LispKit
     #expect(tokenSummary("if x then y else z") == "kw:if id:x kw:then id:y kw:else id:z")
     #expect(tokenSummary("`in` `+` `1+` `a\\`b`") == "id:in id:+ id:1+ id:a`b")
     #expect(tokenSummary("_ _x x_1 ünïcode") == "id:_ id:_x id:x_1 id:ünïcode")
-    #expect(tokenSummary("Self") == "id:Self")
-    #expect(tokenSummary("Self", references: true) == "kw:Self")
+    #expect(tokenSummary("self") == "id:self")
+    #expect(tokenSummary("self", references: true) == "kw:self")
     #expect(tokenSummary("extends where") == "kw:extends id:where")
   }
 

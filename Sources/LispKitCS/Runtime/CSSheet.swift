@@ -247,8 +247,11 @@ public final class CSFormula: NativeObject {
   /// The type of formula values
   public static let type = Type.objectType(Symbol(uninterned: "formula"))
 
-  /// The source code of the formula, without a leading `=`
+  /// The source code of the formula, without its leading `=` or `#=`
   public let source: String
+
+  /// The syntax of the formula; its values are written in the same syntax
+  public let syntax: CSSyntax
 
   /// The spreadsheet references of the formula, in source order
   public let references: [CSFormulaReference]
@@ -259,15 +262,23 @@ public final class CSFormula: NativeObject {
   /// The environment in which the formula is evaluated
   public let environment: Environment
 
+  /// True if all references could be located in the source, so that the formula can be
+  /// relocated; false only for LispKit formulas with references written with escapes
+  public let relocatable: Bool
+
   /// The compiled formula: a procedure without parameters; compiled on first use
   private var compiled: Procedure? = nil
 
   internal init(source: String,
+                syntax: CSSyntax,
                 references: [CSFormulaReference],
+                relocatable: Bool,
                 expr: Expr,
                 environment: Environment) {
     self.source = source
+    self.syntax = syntax
     self.references = references
+    self.relocatable = relocatable
     self.expr = expr
     self.environment = environment
   }
@@ -284,7 +295,7 @@ public final class CSFormula: NativeObject {
     let code = try Compiler.compile(expr: .makeList(self.expr),
                                     in: .global(self.environment),
                                     optimize: true)
-    let proc = Procedure("=" + self.source, code)
+    let proc = Procedure((self.syntax == .cs ? "=" : "#=") + self.source, code)
     self.compiled = proc
     return proc
   }
@@ -294,6 +305,10 @@ public final class CSFormula: NativeObject {
   /// keep their absolute coordinates. Throws an error if a reference would move off the
   /// sheet (before column A or row 1).
   public func relocated(columns: Int, rows: Int) throws -> String {
+    guard self.relocatable else {
+      throw RuntimeError.custom("error", "the references of formula $0 cannot be located",
+                                [.makeString(self.source)])
+    }
     var result = ""
     var scalars = self.source.unicodeScalars[...]
     var offset = 0
@@ -308,12 +323,18 @@ public final class CSFormula: NativeObject {
     return result
   }
 
+  /// The formula as it is entered: `=` followed by the source for CS syntax, `#=` for
+  /// LispKit syntax
+  public var input: String {
+    return (self.syntax == .cs ? "=" : "#=") + self.source
+  }
+
   public override var string: String {
-    return "#<formula =\(self.source)>"
+    return "#<formula \(self.input)>"
   }
 
   public override var tagString: String {
-    return "formula =\(self.source)"
+    return "formula \(self.input)"
   }
 
   public override func unpack(in context: Context) -> Exprs {

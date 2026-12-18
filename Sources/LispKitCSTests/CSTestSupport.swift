@@ -155,6 +155,21 @@ func translation(_ source: String, references: Bool = false) -> String {
   return exprs.map { sexpr($0, cs.context.symbols) }.joined(separator: "\n")
 }
 
+/// Translates `source`, code in LispKit syntax, into s-expressions
+func lispkitTranslation(_ source: String, references: Bool = true) -> String {
+  let cs = translationContext
+  do {
+    let exprs = try cs.compile(program: source,
+                               options: CSOptions(syntax: .lispkit,
+                                                  referencesEnabled: references))
+    return exprs.map { sexpr($0, cs.context.symbols) }.joined(separator: "\n")
+  } catch let error as RuntimeError {
+    return "error: " + error.message
+  } catch {
+    return "error: \(error)"
+  }
+}
+
 /// Parses and translates `source`; returns the errors of both as strings
 /// `line:column: message`.
 func translationDiagnostics(_ source: String) -> [String] {

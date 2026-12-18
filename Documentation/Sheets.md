@@ -10,8 +10,8 @@ This document explains how sheets are integrated into the language:
    implement.
 3. [Accessing sheets](#3-accessing-sheets): the syntax and the procedures that CS provides
    to read sheets, cells, ranges and tables.
-4. [Formulas](#4-formulas): what formulas can do, the current sheet, pending cells and
-   dependencies.
+4. [Formulas](#4-formulas): what formulas can do, the current sheet, pending cells,
+   dependencies, and formulas in LispKit syntax.
 5. [A guided tour](#5-a-guided-tour-the-store-dashboard): an example program that works
    on a sheet with two tables.
 
@@ -59,7 +59,7 @@ Numbers do. CS sees a named table as a *table*, i.e. a data frame of
 `(lispkit data-frame)`:
 
 - **A table is reached through its sheet**, by member access: `Data.Sales` is the table
-  `Sales` of the sheet `Data`, and `Self.Sales` the table of the current sheet. Tables are
+  `Sales` of the sheet `Data`, and `self.Sales` the table of the current sheet. Tables are
   never variables, so user definitions cannot hide them and table names never collide
   with references.
 - **Tables are values.** `Data.Sales.amount` is a column (a vector), `Data.Sales[0]` the
@@ -85,17 +85,19 @@ imported file or a database query. CS only asks the sheet for a table by name.
 | A whole column | `B*`, `B*:D*` | a `cell-range` record with rows `false` | `range-values(B*)` |
 | A whole row | `*3`, `*1:*3` | a `cell-range` record with columns `false` | `[v for (_, v) in *3]` |
 | A cell identifier | — | a `cell-id` record | yielded when iterating a range |
-| A sheet | its name, `Self` | the sheet object | `Data`, `` `Q1 Data` `` |
-| A named table | `Data.Sales`, `Self.Sales` | a table (data frame) | `Data.Sales.amount` |
+| A sheet | its name, `self` | the sheet object | `Data`, `` `Q1 Data` `` |
+| A named table | `Data.Sales`, `self.Sales` | a table (data frame) | `Data.Sales.amount` |
 
 - **Sheet names are variables.** The host binds the name of each sheet to the sheet in the
   environment of the formulas, so `Data.A1` is the member access `.A1` on the value of the
   variable `Data`. Sheet names therefore need no syntax of their own; a name that is not a
   plain identifier is written in backquotes, `` `Q1 Data`.A1 ``. The flip side is that a
   definition `Data := 5` in that environment hides the sheet.
-- **`Self`** is the *current sheet*: the sheet of the formula being evaluated (section 4).
-  `Self.A1` is the same as `A1`, and `Self.Sales` is a table of the current sheet. `Self`
-  is a keyword and cannot be redefined.
+- **`self`** is the *current sheet*: the sheet of the formula being evaluated (section 4).
+  `self.A1` is the same as `A1`, and `self.Sales` is a table of the current sheet. `self`
+  is a keyword and cannot be redefined. Wherever references are enabled, including
+  programs evaluated with references, `self` cannot name a variable or a parameter;
+  without references, it is an ordinary identifier.
 - **`$` markers** (`$A$1`, `A$1`) mark absolute coordinates for copying formulas. They do
   not change what a reference reads.
 - **Cell identifiers** (`cell-id` records) have the immutable fields `sheet`, `column` and
@@ -170,13 +172,13 @@ try cs.eval(program: source, options: .formula, in: env)
 ```
 
 - **References.** The options `.formula` enable references in the program, so its
-  functions can use `A1`, `B2:B9` and `Self`. With `.program`, these are ordinary
+  functions can use `A1`, `B2:B9` and `self`. With `.program`, these are ordinary
   identifiers; the program can still reach sheets through their names and procedures
   (`cell-ref(Data, 0, 0)`, `current-sheet()`), but `Data.A1` then means the table `A1` of
   `Data`.
 - **What a program does.** Typically, the program only defines functions and values. It
   may also compute things from the sheets, e.g. check the data. Such top-level code runs
-  outside of any formula: `Self` and references without a sheet refer to
+  outside of any formula: `self` and references without a sheet refer to
   `cs.defaultSheet`, and are errors if the host has not set one. Pending formula cells
   that it reads are computed right away (phase 4), which only works for formulas whose
   functions are already defined.
@@ -195,8 +197,15 @@ try cs.eval(program: source, options: .formula, in: env)
 let formula = try cs.makeFormula("sum(B2:B9) / Data.A1", in: env)
 ```
 
-The source is the formula without its `=`. A syntax error is thrown; the host stores it as
-the error of the cell. A compiled formula belongs to its environment: it refers to the
+The source is the formula without its `=`. A formula in LispKit syntax, entered with `#=`
+([section 4](#formulas-in-lispkit-syntax)), is compiled with `.lispkitFormula` options:
+
+```swift
+let formula = try cs.makeFormula("(/ (sum (range-values B2:B9)) Data.A1)",
+                                 options: .lispkitFormula, in: env)
+```
+
+A syntax error is thrown; the host stores it as the error of the cell. A compiled formula belongs to its environment: it refers to the
 environment's bindings, not to their values when it was compiled. So formulas compiled
 before the program was evaluated see its definitions, and formulas see a program that is
 evaluated again in the same environment, but a formula must be compiled again for a new
@@ -315,14 +324,18 @@ Evaluation:
     formulas are evaluated; if formulas were evaluated before, clear their results.
 11. Show the stored error of a failed formula in its cell; never assume that `evaluate`
     succeeds.
+12. Compile formulas entered with `#=` in LispKit syntax (`.lispkitFormula`), and show
+    the values of formulas in the syntax of the formula (`formula.syntax`), e.g. with
+    `cs.display(_:syntax:)`: `#t` and `(1 2)` for `#=` formulas, `true` and `[1, 2]` for
+    `=` formulas.
 
 Changes:
 
-12. After an edit, clear the results of the formulas that depend on the changed cells or
+13. After an edit, clear the results of the formulas that depend on the changed cells or
     tables, transitively, before the next evaluation.
-13. After a change of the program, evaluate it again and clear all formula results, or
+14. After a change of the program, evaluate it again and clear all formula results, or
     start over with a new environment.
-14. Recompute volatile formulas when appropriate.
+15. Recompute volatile formulas when appropriate.
 
 ### Implementing a sheet
 
@@ -356,10 +369,10 @@ by the tests, the examples and the REPL, and serve as a starting point for hosts
 
 | Phase | `CSWorkbook` and `CSGridSheet` |
 |---|---|
-| 1 | `CSWorkbook(cs:env:)` uses a given environment; `addSheet(named:)` creates and binds a sheet; `addSheet(contentsOf:)` reads it from a CSV file, with fields starting with `=` as formulas, and attaches files `Name.Table.csv` next to `Name.csv` as named tables |
+| 1 | `CSWorkbook(cs:env:)` uses a given environment; `addSheet(named:)` creates and binds a sheet; `addSheet(contentsOf:)` reads it from a CSV file, with fields starting with `=` as formulas and fields starting with `#=` as formulas in LispKit syntax, and attaches files `Name.Table.csv` next to `Name.csv` as named tables |
 | 2 | left to the host: `cs.eval(program:options:in:)` with the workbook's `env` |
-| 3 | `set(formula:column:row:)` and `set(_:to:)` compile a formula when it is entered |
-| 4 | `result(column:row:)` returns the stored result, or evaluates a pending formula; `recalculate()` evaluates all pending formulas; `computed` stores results with their dependencies |
+| 3 | `set(formula:syntax:column:row:)` and `set(_:to:)` compile a formula when it is entered |
+| 4 | `result(column:row:)` returns the stored result, or evaluates a pending formula; `text(column:row:)` returns what the cell shows, in the syntax of its formula; `recalculate()` evaluates all pending formulas; `computed` stores results with their dependencies |
 | 5 | `set(…)` and `set(table:named:)` clear the dependent results transitively, across the sheets of the workbook; `invalidateFormulas()` clears all results after a program change |
 
 ---
@@ -382,7 +395,7 @@ current sheet, and the last arguments are the `$` markers:
 | `A1:C9` | `(range-ref #f 0 0 2 8 #f #f #f #f)` |
 | `B*`, `*3` | `(range-ref #f 1 #f 1 #f #f #f #f #f)`, `(range-ref #f #f 2 #f 2 #f #f #f #f)` |
 | `Data.B2` | `(cell-ref Data 1 1 #f #f)` |
-| `Self` | `(current-sheet)` |
+| `self` | `(current-sheet)` |
 | `Data.Sales` | `(member-ref Data 'Sales)`, which calls `(table-ref Data 'Sales)` |
 
 Because references are ordinary procedure calls, every feature is also available from
@@ -433,7 +446,7 @@ current sheet; coordinates are zero-based exact integers.
 | `range-values(r)` | The values of the non-empty cells of `r` |
 | `range->table(r)` | The range as a table; its first row holds the column names |
 | `table-ref(sheet, name)` | The named table `name` (a symbol or string) of `sheet` |
-| `current-sheet()` | The current sheet (`Self`); an error if there is none |
+| `current-sheet()` | The current sheet (`self`); an error if there is none |
 | `sheet?(x)`, `sheet-name(sheet)` | Tests for sheets; the name of a sheet |
 | `formula?(x)` | Tests for compiled formulas of the host |
 | `cell-name(id)`, `range-name(r)` | Names without sheet: `"B3"`, `"A1:C3"`, `"B*"`, `"*1:*3"` |
@@ -442,9 +455,9 @@ current sheet; coordinates are zero-based exact integers.
 The name procedures let programs work with labels instead of raw coordinates:
 
 ```
-name->cell-id(Self, "B3")              B3
-cell-name(cell-id(Self, 27, 99))       "AB100"
-range-name(name->cell-range(Self, "C3:A1"))   "A1:C3"
+name->cell-id(self, "B3")              B3
+cell-name(cell-id(self, 27, 99))       "AB100"
+range-name(name->cell-range(self, "C3:A1"))   "A1:C3"
 ```
 
 ### From Scheme
@@ -480,15 +493,15 @@ functions, and formulas call them by name.
 
 ### The current sheet
 
-`Self`, and every reference without a sheet, refers to the *current sheet*. During the
+`self`, and every reference without a sheet, refers to the *current sheet*. During the
 evaluation of a formula, the current sheet is the sheet of that formula, and it stays so
 in every function that the formula calls. This is what makes functions in programs
-reusable: a function `revenue() := … Self.Orders …` defined once reads the `Orders` table
+reusable: a function `revenue() := … self.Orders …` defined once reads the `Orders` table
 of whichever sheet's formula calls it.
 
 Outside of formulas, there is a current sheet only if the host sets one
 (`CSContext.defaultSheet`); the REPL makes the first sheet loaded with `--sheet` the
-current sheet. Without one, `Self` and references without a sheet are errors.
+current sheet. Without one, `self` and references without a sheet are errors.
 
 ### Pending cells
 
@@ -544,6 +557,62 @@ let formula = try cs.makeFormula("A1 + $B$2 + Data.C$3")
 try formula.relocated(columns: 1, rows: 2)    // "B3 + $B$2 + Data.D$3"
 ```
 
+### Formulas in LispKit syntax
+
+A formula entered with `#=` instead of `=` is written in plain LispKit syntax: it is one
+s-expression, read by LispKit's own reader and evaluated in the same environment as the
+formulas in CS syntax.
+
+```
+#=(* B10 (+ 1 B4))
+#=(apply + (range-values B2:B9))
+#=(if (void? Data.C4) 0 Data.C4)
+#=(table-size (table-ref (current-sheet) 'Orders))
+#=(/ (revenue) B8)
+```
+
+LispKit's reader reads every reference as a single symbol, e.g. `A1`, `$B$3`, `A1:C9`,
+`B*`, `*1:*3` and `Data.A1:C9`. In a formula in LispKit syntax, these *reference symbols*
+mean the same as the references of CS: each is replaced with the call that a CS reference
+translates to, so `B4` reads a cell and `B2:B9` is a range.
+
+- **Sheets.** The part of a reference symbol before its last `.` is a variable holding a
+  sheet: `Data.A1` reads cell A1 of `Data`. `self.A1` refers to the current sheet. For a
+  sheet whose name is not a plain identifier, the whole symbol is written within bars:
+  `|Q1 Data.A1|`.
+- **The current sheet** is `(current-sheet)`; `self` alone is an ordinary symbol in
+  LispKit syntax, since Scheme code commonly uses it as a variable.
+- **Tables** are read with `table-ref`: `(table-ref Data 'Sales)`, or
+  `(table-ref (current-sheet) 'Sales)` for a table of the current sheet. There is no
+  member syntax in LispKit, so `Data.Sales` is just a variable.
+- **Quotation.** Within quoted data, reference symbols stay symbols: `'A1` is the symbol
+  `A1`, and so is `A1` in `` `(A1 ,A2) ``, while `,A2` reads cell A2. Vector literals are
+  quoted, too.
+- **Variables.** As in CS, a reference symbol always reads a cell, even where it is bound:
+  `(let ((A1 5)) A1)` reads cell A1. Variables are named so that they do not look like
+  references.
+- **One expression.** A formula consists of exactly one expression; `(begin …)` combines
+  several.
+
+Everything else is shared with formulas in CS syntax:
+
+- the environment, so a `#=` formula calls the functions of the program, whichever
+  syntax they are written in, and CS formulas call functions defined in LispKit syntax;
+- cells, so formulas of either syntax read each other's cells;
+- dependencies, pending cells, circular references and errors;
+- copying: `references` and `relocated(columns:rows:)` work on formulas in LispKit syntax,
+  except for references written with escapes such as `|A\x31;|`, which `relocatable`
+  reports.
+
+The only visible difference is how values are written: a host shows the value of a `#=`
+formula in LispKit's syntax, so `#=(list #t "x")` shows `(#t x)`, while `=[true, "x"]`
+shows `[true, "x"]`. A host knows the syntax of a formula from `CSFormula.syntax`, and
+`CSFormula.input` returns the formula as the user entered it, with `=` or `#=`.
+
+Programs can be written in LispKit syntax, too: `cs.eval(program:options:in:)` with
+options `CSOptions(syntax: .lispkit, referencesEnabled: true)` evaluates a sequence of
+s-expressions with the same reference symbols.
+
 ---
 
 ## 5. A guided tour: the store dashboard
@@ -563,12 +632,13 @@ orders. The data are three CSV files:
 | 5 | Bulk order | 10 |
 | 6 | | |
 | 7 | Metric | Value |
-| 8 | Orders | `=table-size(Self.Orders)` |
-| 9 | Units sold | `=sum(Self.Orders.quantity)` |
+| 8 | Orders | `=table-size(self.Orders)` |
+| 9 | Units sold | `=sum(self.Orders.quantity)` |
 | 10 | Revenue | `=revenue()` |
 | 11 | Revenue with tax | `=B10 * (1 + B4)` |
 | 12 | Bulk orders | `=bulk-orders()` |
 | 13 | Best seller | `=best-seller()` |
+| 14 | Average order | `#=(/ (revenue) B8)` |
 
 [Store.Products.csv](../Examples/Store.Products.csv), the table `Products`:
 
@@ -595,7 +665,7 @@ orders. The data are three CSV files:
 | 1008 | P3 | 2 | North |
 
 The formulas in column B call `sum`, `revenue`, `bulk-orders` and `best-seller`, which the
-sheet does not define: the program does. Run it with the sheet loaded, which also loads
+sheet does not define: the program does. The formula of B14 is written in LispKit syntax. Run it with the sheet loaded, which also loads
 the two tables and makes `Store` the current sheet:
 
 ```bash
@@ -625,25 +695,25 @@ sum(xs) := { s := 0; for x in numbers(xs) do s = s + x; s }
 ```
 
 Spreadsheet functions are ordinary CS functions. `sum` accepts a range, whose non-empty
-values it adds, or any collection, such as the column `Self.Orders.quantity`, a vector in
+values it adds, or any collection, such as the column `self.Orders.quantity`, a vector in
 which the missing quantity is void. Both are handled by `numbers`, which skips void.
 
 ### Step 2: functions for the formulas
 
 ```
-prices() := [(p[0]): p[3] for p in Self.Products]
-names() := [(p[0]): p[1] for p in Self.Products]
+prices() := [(p[0]): p[3] for p in self.Products]
+names() := [(p[0]): p[1] for p in self.Products]
 
 line-total(order, prices) := match order {
   case [_, sku, quantity, _]: if void?(quantity) then 0 else quantity * prices[sku]
 }
 
-revenue() := { ps := prices(); sum([line-total(o, ps) for o in Self.Orders]) }
+revenue() := { ps := prices(); sum([line-total(o, ps) for o in self.Orders]) }
 
-bulk-orders() := length([o for o in Self.Orders if !void?(o[2]) && o[2] >= B5])
+bulk-orders() := length([o for o in self.Orders if !void?(o[2]) && o[2] >= B5])
 ```
 
-These functions read the tables through `Self`, so they work for the sheet of whichever
+These functions read the tables through `self`, so they work for the sheet of whichever
 formula calls them. Iterating over a table yields its rows as lists in column order, which
 `match` takes apart. `prices()` *joins* the tables: it maps each product's `sku` to its
 price, so that `line-total` can look up the price of an order's product. `bulk-orders`
@@ -655,7 +725,7 @@ the product with the most units.
 ### Step 3: the sheet and its settings
 
 ```
-show("Current sheet", Self)
+show("Current sheet", self)
 show("Title", A1)
 show("Tax rate", B4)
 show("Same cell", Store.B4 == B4)
@@ -678,11 +748,11 @@ has a single type.
 ### Step 4: the tables
 
 ```
-show("Product columns", table-columns(Self.Products))
-show("Number of orders", table-size(Self.Orders))
-show("First order", Self.Orders[0])
-show("Quantities", Self.Orders.quantity)
-show("Regions", Self.Orders.region)
+show("Product columns", table-columns(self.Products))
+show("Number of orders", table-size(self.Orders))
+show("First order", self.Orders[0])
+show("Quantities", self.Orders.quantity)
+show("Regions", self.Orders.region)
 ```
 
 ```
@@ -693,14 +763,14 @@ Quantities: #[2, 1, 20, 4, {}, 15, 3, 2]
 Regions: #["North", "South", "North", "East", "South", "East", "South", "North"]
 ```
 
-`Self.Orders` is the table `Orders` of the current sheet. Rows are lists, columns are
+`self.Orders` is the table `Orders` of the current sheet. Rows are lists, columns are
 vectors, and the missing quantity of order 1005 is void.
 
 ### Step 5: joining the tables
 
 ```
 ps := prices()
-totals := table-with-column(Self.Orders, "total", [line-total(o, ps) for o in Self.Orders])
+totals := table-with-column(self.Orders, "total", [line-total(o, ps) for o in self.Orders])
 show("Largest orders", table-select(table-sort(totals, "total" :: 'descending),
                                     ["order", "sku", "total"]))
 ```
@@ -716,9 +786,9 @@ the table of the sheet is unchanged.
 ### Step 6: reading the formulas
 
 ```
-for (id, label) in A8:A13 do {
+for (id, label) in A8:A14 do {
   display(cell-name(id) & " " & label & ": ")
-  cs-write(cell-ref(cell-id(Self, 1, id.row)))
+  cs-write(cell-ref(cell-id(self, 1, id.row)))
   newline()
 }
 ```
@@ -730,25 +800,28 @@ A10 Revenue: 1578.0
 A11 Revenue with tax: 1704.24
 A12 Bulk orders: 2
 A13 Best seller: "Notebook"
+A14 Average order: 197.25
 ```
 
-Iterating over the range `A8:A13` yields an identifier and a value for each label;
-`cell-id(Self, 1, id.row)` is the identifier of the cell next to it in column B, and
+Iterating over the range `A8:A14` yields an identifier and a value for each label;
+`cell-id(self, 1, id.row)` is the identifier of the cell next to it in column B, and
 `cell-ref` reads it. The cells in column B hold formulas, which nothing has computed yet,
 so each one is pending when it is read and is evaluated right then. That is where the
 formulas and the program meet: `=revenue()` calls the function defined in step 2, which
 reads both tables of `Store`, the sheet of the formula. `=B10 * (1 + B4)` reads `B10`, which
-has already been computed and stored by the host. Because the program defined its
-functions before it read the formulas, all of them succeed.
+has already been computed and stored by the host. `#=(/ (revenue) B8)` is written in
+LispKit syntax and calls the same function. Because the program defined its functions
+before it read the formulas, all of them succeed.
 
 Behind the scenes, CS reports to the host what each formula read:
 
 | Cell | Formula | Dependencies |
 |---|---|---|
-| B8 | `=table-size(Self.Orders)` | `Store.Orders` |
+| B8 | `=table-size(self.Orders)` | `Store.Orders` |
 | B10 | `=revenue()` | `Store.Products`, `Store.Orders` |
 | B11 | `=B10 * (1 + B4)` | `Store.B10`, `Store.B4` |
 | B12 | `=bulk-orders()` | `Store.Orders`, `Store.B5` |
+| B14 | `#=(/ (revenue) B8)` | `Store.Products`, `Store.Orders`, `Store.B8` |
 
 The dependencies of `B10` and `B12` come from the functions that the formulas call: `B12`
 depends on the setting `B5` although its formula does not mention it. When the user sets
@@ -759,9 +832,9 @@ When the user changes the tax rate in `B4`, only `B11` is recomputed. The test
 ### Step 7: a derived table
 
 ```
-categories := [(p[0]): p[2] for p in Self.Products]
+categories := [(p[0]): p[2] for p in self.Products]
 per-category := [:]
-for o in Self.Orders do {
+for o in self.Orders do {
   category := categories[o[1]]
   per-category[category] = multi-ref(per-category, category, 0) + line-total(o, ps)
 }
@@ -780,7 +853,7 @@ like the tables of the sheet.
 ### Step 8: errors
 
 ```
-show("Returns", try Self.Returns catch e => error-object-message(e))
+show("Returns", try self.Returns catch e => error-object-message(e))
 show("Empty cell", try A2 + 1 catch e => "error")
 ```
 
@@ -806,6 +879,6 @@ cs> B12
 2
 cs> [cell-name(id) for (id, v) in A1:B13 if void?(v)]
 ["B1", "A2", "B2", "A6", "B6"]
-cs> Self.Products[2]
+cs> self.Products[2]
 ["P3", "Desk", "Furniture", 249.0]
 ```

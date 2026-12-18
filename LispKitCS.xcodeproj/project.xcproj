@@ -38,6 +38,7 @@
           "children": [
             { "path": "CSCoreEnvironment.swift", "target-membership": [ "LispKitCS/compile-sources" ] },
             { "path": "CSTranslator.swift", "target-membership": [ "LispKitCS/compile-sources" ] },
+            { "path": "CSLispKitTranslator.swift", "target-membership": [ "LispKitCS/compile-sources" ] },
           ],
         }, {
           "kind": "group",

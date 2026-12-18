@@ -9,7 +9,7 @@
 // The program defines the spreadsheet functions that the formulas use (`sum`, `share`),
 // reads cells, ranges and formula results, and turns a range into a table.
 //
-// Shows: cell references and ranges, `Self` and sheet-qualified references, iteration
+// Shows: cell references and ranges, `self` and sheet-qualified references, iteration
 // over ranges, cell identifiers and their names, empty cells, formulas that read other
 // formulas, `range-values` and `range->table`.
 
@@ -30,7 +30,7 @@ average(xs) := sum(xs) / count(xs)
 // The share of a total in the grand total, in percent
 share(total) := round(total / Budget.E6 * 1000) / 10
 
-show("Current sheet", Self)
+show("Current sheet", self)
 show("Categories", range-values(A2:A5))
 show("Rent in January", B2)
 show("Travel in January", B4)

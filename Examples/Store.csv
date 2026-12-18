@@ -5,9 +5,10 @@ Tax rate,0.08
 Bulk order,10
 ,
 Metric,Value
-Orders,=table-size(Self.Orders)
-Units sold,=sum(Self.Orders.quantity)
+Orders,=table-size(self.Orders)
+Units sold,=sum(self.Orders.quantity)
 Revenue,=revenue()
 Revenue with tax,=B10 * (1 + B4)
 Bulk orders,=bulk-orders()
 Best seller,=best-seller()
+Average order,#=(/ (revenue) B8)

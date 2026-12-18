@@ -103,7 +103,7 @@ import LispKit
     #expect(try run("C4") == "{}")
     #expect(try run("void?(C4)") == "true")
     #expect(try run("\"Qty: \" & C4") == "\"Qty: \"")
-    #expect(try run("Self.B3 + Data.B3") == "24")
+    #expect(try run("self.B3 + Data.B3") == "24")
     #expect(try run("Data.A1", on: self.report) == "\"Item\"")
     #expect(try run("Report.A1") == "{}")
     #expect(try run("try A4 + C4 catch e => 0") == "0")
@@ -115,7 +115,7 @@ import LispKit
     #expect(try run("B*") == "B*")
     #expect(try run("*2:*3") == "*2:*3")
     #expect(try run("Data.A1:B2", on: self.report) == "Data.A1:B2")
-    #expect(try run("Self", on: self.report) == "Report")
+    #expect(try run("self", on: self.report) == "Report")
     #expect(try run("[v for (id, v) in B2:C3]") == "[1.5, 10, 12, 2]")
     #expect(try run("[cell-name(id) for (id, v) in A1:B2]") == "[\"A1\", \"B1\", \"A2\", \"B2\"]")
     #expect(try run("[v for (_, v) in C*]") == "[\"Qty\", 10, 2, {}]")
@@ -155,7 +155,7 @@ import LispKit
     #expect(try dependencies("A4") == ["Data.C4", "Data.B2"])
     // Changing a cell invalidates the formulas that depend on it, also indirectly
     try self.data.set("C2", to: "20")
-    #expect(self.report.formula(column: 0, row: 0) == "Data.B2 * Data.C2")
+    #expect(self.report.formula(column: 0, row: 0)?.source == "Data.B2 * Data.C2")
     #expect(try cell("A2") == "31.0")
     try self.data.set("C4", to: "1")
     #expect(try cell("A4") == "12")
@@ -205,10 +205,10 @@ import LispKit
     frame.append(column: Column(name: "amount", contents: [3, 4]))
     self.data.set(table: frame, named: "Sales")
     #expect(try run("Data.Sales.amount", on: self.report) == "#[3, 4]")
-    #expect(try run("table-size(Self.Sales)") == "2")
+    #expect(try run("table-size(self.Sales)") == "2")
     #expect(try cell("A1", "=sum(Data.Sales.amount)") == "7")
     #expect(try dependencies("A1") == ["Data.Sales"])
-    #expect(try run("try Self.Orders catch e => 0") == "0")
+    #expect(try run("try self.Orders catch e => 0") == "0")
     frame.append(column: Column(name: "tax", contents: [1, 1]))
     self.data.set(table: frame, named: "Sales")
     #expect(self.report.formula(column: 0, row: 0) != nil)
@@ -221,13 +221,19 @@ import LispKit
 
   @Test func currentSheet() throws {
     #expect(throws: RuntimeError.self) {
-      try self.cs.eval(program: "Self", options: .formula, in: self.env)
+      try self.cs.eval(program: "self", options: .formula, in: self.env)
     }
     #expect(throws: RuntimeError.self) {
       try self.cs.eval(program: "A1", options: .formula, in: self.env)
     }
-    #expect(try run("current-sheet() == Self") == "true")
-    #expect(try run("sheet-name(Self)") == "\"Data\"")
+    #expect(try run("current-sheet() == self") == "true")
+    // With references, `self` is a keyword; without them, it is an ordinary identifier
+    #expect(throws: RuntimeError.self) {
+      try self.cs.eval(program: "f(self) := self", options: .formula, in: self.env)
+    }
+    #expect(try self.cs.printer.write(self.cs.eval(program: "g(self) := self\ng(1)",
+                                                   in: self.env)) == "1")
+    #expect(try run("sheet-name(self)") == "\"Data\"")
     #expect(try run("sheet?(Report)") == "true")
     // A function defined in a program refers to the sheet of the formula that calls it
     _ = try self.cs.eval(program: "first() := A1", options: .formula, in: self.env)
@@ -265,6 +271,86 @@ import LispKit
     #expect(throws: RuntimeError.self) {
       try self.cs.makeFormula("A1 +")
     }
+  }
+
+  /// Formulas in LispKit syntax: `#=` input, references, the shared environment, printing
+  /// in the syntax of the formula, and errors.
+  @Test func lispkitFormulas() throws {
+    #expect(try cell("A1", "#=(* Data.B3 Data.C3)") == "24")
+    #expect(self.report.formula(column: 0, row: 0)?.syntax == .lispkit)
+    #expect(self.report.formula(column: 0, row: 0)?.input == "#=(* Data.B3 Data.C3)")
+    // Formulas of both syntaxes read each other's cells and share the program's functions
+    #expect(try cell("A2", "=Data.C2 * 2") == "20")
+    #expect(try cell("A3", "#=(+ A2 self.A1 1)") == "45")
+    #expect(try cell("A4", "=A3 + 1") == "46")
+    #expect(try cell("A5", "#=(sum (range-values Data.C2:C3))") == "12")
+    #expect(try dependencies("A5") == ["Data.C2:C3"])
+    #expect(try dependencies("A3") == ["Report.A2", "Report.A1"])
+    #expect(try cell("A6", "#=(if (void? Data.C4) 'none Data.C4)") == "'none")
+    #expect(try cell("A7", "#=(table-size (range->table Data.A1:C4))") == "3")
+    try self.data.set("C2", to: "4")
+    #expect(try cell("A3") == "33")
+    #expect(try cell("A4") == "34")
+    // Values are shown in the syntax of their formula
+    #expect(try cell("B1", "#=(list #t \"x\" 'A1 `(,A2 B2))") == "[true, \"x\", '`A1`, [8, '`B2`]]")
+    #expect(try self.report.text("B1") == "(#t x A1 (8 B2))")
+    try self.report.set("B2", to: "=[true, \"x\"]")
+    #expect(try self.report.text("B2") == "[true, \"x\"]")
+    try self.report.set("B3", to: "#=(vector 1.5 #\\a)")
+    #expect(try self.report.text("B3") == "#(1.5 a)")
+    try self.report.set("B4", to: "#=(car '())")
+    #expect(try self.report.text("B4").hasPrefix("#ERROR: "))
+    try self.report.set("B5", to: "plain")
+    #expect(try self.report.text("B5") == "plain")
+    #expect(try self.report.text("B6") == "")
+    // Exactly one expression
+    #expect(throws: RuntimeError.self) { try self.report.set("C1", to: "#=") }
+    #expect(throws: RuntimeError.self) { try self.report.set("C1", to: "#=1 2") }
+    #expect(throws: RuntimeError.self) { try self.report.set("C1", to: "#=(+ 1") }
+    #expect(self.report.formula(column: 2, row: 0) == nil)
+    #expect(try cell("C1", "#=(begin (define x 2) (* x 3))") == "6")
+    // Circular references
+    try self.report.set("C3", to: "=C2")
+    #expect(try cell("C2", "#=(+ C3 1)") == "error: circular reference: \"C2 → C3 → C2\"")
+  }
+
+  /// Programs in LispKit syntax
+  @Test func lispkitPrograms() throws {
+    let lispkit = CSOptions(syntax: .lispkit, referencesEnabled: true)
+    _ = try self.cs.eval(program: "(define (twice x) (* 2 x))", options: lispkit, in: self.env)
+    #expect(try run("twice(Data.C2)") == "20")
+    self.cs.defaultSheet = self.data
+    defer {
+      self.cs.defaultSheet = nil
+    }
+    #expect(self.cs.write(try self.cs.eval(program: "(define y (twice C3)) (list y (= y 4))",
+                                           options: lispkit, in: self.env),
+                          syntax: .lispkit) == "(4 #t)")
+    #expect(self.cs.write(try self.cs.eval(program: "(define C3 5) (+ C3 1)",
+                                           options: CSOptions(syntax: .lispkit),
+                                           in: self.env)) == "6")
+  }
+
+  /// Relocating formulas in LispKit syntax
+  @Test func lispkitRelocation() throws {
+    func relocated(_ source: String, _ columns: Int, _ rows: Int) throws -> String {
+      return try self.cs.makeFormula(source, options: .lispkitFormula)
+        .relocated(columns: columns, rows: rows)
+    }
+    let formula = try self.cs.makeFormula("(+ A1 $B$2 Data.C$3 |Data.A1:B2| 'A1)",
+                                          options: .lispkitFormula)
+    #expect(formula.references.map { $0.reference.text } == ["A1", "$B$2", "C$3", "A1:B2"])
+    #expect(formula.references.map { $0.sheet } == [nil, nil, "Data", "Data"])
+    #expect(try formula.relocated(columns: 1, rows: 2) ==
+            "(+ B3 $B$2 Data.D$3 |Data.B3:C4| 'A1)")
+    #expect(try relocated("(+ A1\r\n   ;; B2\n   B2)", 0, 1) == "(+ A2\r\n   ;; B2\n   B3)")
+    #expect(try relocated("(string-append \"äöü\" A1 \"😀\" B*)", 2, 0) ==
+            "(string-append \"äöü\" C1 \"😀\" D*)")
+    #expect(throws: RuntimeError.self) { try relocated("(+ A1 1)", -1, 0) }
+    // A reference written with escapes cannot be located
+    let escaped = try self.cs.makeFormula("(+ |A\\x31;| 1)", options: .lispkitFormula)
+    #expect(!escaped.relocatable)
+    #expect(throws: RuntimeError.self) { try escaped.relocated(columns: 1, rows: 0) }
   }
 
   @Test func csv() throws {
@@ -315,6 +401,9 @@ import LispKit
     #expect(try dependencies("B11") == ["Store.B10", "Store.B4"])
     #expect(try dependencies("B12") == ["Store.Orders", "Store.B5"])
     #expect(try value("B12") == "2")
+    #expect(try value("B14") == "197.25")
+    #expect(try dependencies("B14") == ["Store.Products", "Store.Orders", "Store.B8"])
+    #expect(try store.text("B14") == "197.25")
     // Changing a setting clears the formulas that read it, also through a function
     try store.set("B5", to: "3")
     #expect(try value("B12") == "4")

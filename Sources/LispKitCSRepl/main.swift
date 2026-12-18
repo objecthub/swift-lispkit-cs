@@ -25,7 +25,7 @@ import LispKitTools
 /// `--references` enables spreadsheet references (`A1`, `B2:C5`). `--sheet data.csv` loads
 /// a CSV file into a sheet named after the file (`data`), with the files `data.<table>.csv`
 /// next to it as its named tables; it implies `--references`. The
-/// first sheet is the current sheet of the REPL, so `A1` and `Self` refer to it, and fields
+/// first sheet is the current sheet of the REPL, so `A1` and `self` refer to it, and fields
 /// starting with `=` are formulas. Sheets are kept in a `CSWorkbook`.
 ///
 final class CSReplTool: LispKitRepl {

@@ -113,10 +113,11 @@ syntax"); `.cs` would make editors treat them as C# code. `lispkit-cs program.lc
 runs a program, `-p prelude.lcs` runs a CS file before the REPL starts, `cs-load("file.lcs")`
 loads a CS file from within the REPL or a program, `-i "lispkit json"` imports a library,
 `--references` enables spreadsheet references, and `--sheet data.csv` loads a CSV file as
-a sheet named `data` and makes it the current sheet, so that `A1`, `sum(B2:B9)` and `Self`
-refer to it (fields starting with `=` are formulas, and files `data.<table>.csv` become
-its named tables); `-h` lists all flags. [Sheets.md](Documentation/Sheets.md) explains
-how sheets, tables and formulas work in CS. As in LispKit's REPL, code is evaluated in
+a sheet named `data` and makes it the current sheet, so that `A1`, `sum(B2:B9)` and `self`
+refer to it (fields starting with `=` are formulas, fields starting with `#=` are formulas
+in LispKit syntax, and files `data.<table>.csv` become its named tables); `-h` lists all
+flags. [Sheets.md](Documentation/Sheets.md) explains how sheets, tables and formulas work
+in CS. As in LispKit's REPL, code is evaluated in
 LispKit's interaction environment, so Scheme files loaded with `load("file.scm")` define
 names that CS code can use. The REPL imports `(lispkit base)` and `(lispkit date-time)`;
 with `--r7rs`, it imports `(scheme base)` instead. Line editing needs a terminal whose `TERM`

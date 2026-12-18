@@ -554,7 +554,7 @@ public final class CSPrinter {
   }
 
   /// Returns true if `name` is scanned as a single plain identifier, with and without
-  /// spreadsheet references: names shaped like references (`A1`, `Self`) are written with
+  /// spreadsheet references: names shaped like references (`A1`, `self`) are written with
   /// backquotes, since the written form must read back in code with references, too.
   public func isPlainIdentifier(_ name: String) -> Bool {
     if let res = self.plainIdentifiers[name] {

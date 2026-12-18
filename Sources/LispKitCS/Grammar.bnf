@@ -330,7 +330,7 @@ keyword               = 'import' | 'let' | 'in' | 'if' | 'then' | 'else'
 ;;                        by an identifier
 ;;   in patterns:         'as'; the identifier `_` is the wildcard
 ;;
-;; With spreadsheet references enabled, `Self` is an additional reserved keyword that
+;; With spreadsheet references enabled, `self` is an additional reserved keyword that
 ;; denotes the current sheet [F12]; otherwise it is an ordinary identifier.
 ;;   in for loops:        'from' 'to' 'above' 'below' 'by' 'until'
 
@@ -474,7 +474,9 @@ punctuation           = '(' | ')' | '[' | ']' | '{' | '}' | '#[' | '#u8[' | '#ta
 ;;
 ;; Imports may appear anywhere at the top level, but only there. The start symbol for a
 ;; program file is `Program`; a REPL reads single `TopLevelItem`s; a spreadsheet cell
-;; formula is a single `Expression`. Top-level definitions are global definitions.
+;; formula is a single `Expression`. Top-level definitions are global definitions. A cell
+;; formula entered with `#=` instead of `=` is written in LispKit syntax instead: one datum,
+;; in which symbols shaped like references read cells (see Documentation/Sheets.md).
 
 Program               = ( TopLevelItem ( Sep TopLevelItem )* Sep? )?
 Sep                   = ';'
@@ -798,18 +800,18 @@ Primary               = Literal
                       | Quote
                       | '@(' SExprList ')'                          ; s-expression, as is [L7]
                       | date-literal                                ; (date-time ...) [F13]
-                      | 'Self'                                      ; (current-sheet), only
+                      | 'self'                                      ; (current-sheet), only
                                                                     ; with references [F12]
 
 Literal               = cs-number | boolean | 'true' | 'false' | character | string
 
 ;; Spreadsheet references [F5]. Columns and rows are zero-based; `abs` arguments are #t for
 ;; coordinates marked with `$`; whole columns and rows have #f in place of the missing
-;; coordinate. `sheet` is #f for the current sheet (also for `Self.A1`), or the sheet
+;; coordinate. `sheet` is #f for the current sheet (also for `self.A1`), or the sheet
 ;; object for `obj.A1`.
 ;; Sheets and cells are read-only: references are never assignment targets. Sheets are
 ;; host objects; named tables within a sheet are data frames, always reached through
-;; their sheet: `Data.Sales`, or `Self.Sales` on the current sheet [F12].
+;; their sheet: `Data.Sales`, or `self.Sales` on the current sheet [F12].
 ;;   A1, $B$3                 (cell-ref sheet col row col-abs row-abs), e.g. $B$3 is
 ;;                            (cell-ref #f 1 2 #t #t)
 ;;                            the cell's value; void for an empty cell

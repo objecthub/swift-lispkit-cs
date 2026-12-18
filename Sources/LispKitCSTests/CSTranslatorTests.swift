@@ -352,11 +352,38 @@ import LispKit
     #expect(translation("B*:D*", references: true) == "(range-ref #f 1 #f 3 #f #f #f #f #f)")
     #expect(translation("*3", references: true) == "(range-ref #f #f 2 #f 2 #f #f #f #f)")
     #expect(translation("Data.A1", references: true) == "(cell-ref Data 0 0 #f #f)")
-    #expect(translation("Self.A1", references: true) == "(cell-ref #f 0 0 #f #f)")
-    #expect(translation("Self", references: true) == "(current-sheet)")
+    #expect(translation("self.A1", references: true) == "(cell-ref #f 0 0 #f #f)")
+    #expect(translation("self", references: true) == "(current-sheet)")
     #expect(translation("Data.Sales", references: true) == "(member-ref Data (quote Sales))")
     #expect(translation("sum(A1:A3)", references: true) ==
             "(sum (range-ref #f 0 0 0 2 #f #f #f #f))")
     #expect(translation("`A1` := 1", references: true) == "(define A1 1)")
+  }
+
+  /// Reference symbols in code written in LispKit syntax
+  @Test func lispkitReferences() {
+    #expect(lispkitTranslation("A1") == "(cell-ref #f 0 0 #f #f)")
+    #expect(lispkitTranslation("(+ $B$3 A1:C9)") ==
+            "(+ (cell-ref #f 1 2 #t #t) (range-ref #f 0 0 2 8 #f #f #f #f))")
+    #expect(lispkitTranslation("(list B* *3 B*:D*)") ==
+            "(list (range-ref #f 1 #f 1 #f #f #f #f #f) (range-ref #f #f 2 #f 2 #f #f #f #f) " +
+            "(range-ref #f 1 #f 3 #f #f #f #f #f))")
+    #expect(lispkitTranslation("(list Data.A1 self.A1 |Q1 Data.B2:C3|)") ==
+            "(list (cell-ref Data 0 0 #f #f) (cell-ref #f 0 0 #f #f) " +
+            "(range-ref |Q1 Data| 1 1 2 2 #f #f #f #f))")
+    // Quoted data stays data; unquoted parts of quasiquoted data are code
+    #expect(lispkitTranslation("(list 'A1 '(B2 C3) #(A1))") ==
+            "(list (quote A1) (quote (B2 C3)) #(A1))")
+    #expect(lispkitTranslation("`(A1 ,A1 ,@(list B2) `(C3 ,C3 ,,D4))") ==
+            "(quasiquote (A1 (unquote (cell-ref #f 0 0 #f #f)) (unquote-splicing (list " +
+            "(cell-ref #f 1 1 #f #f))) (quasiquote (C3 (unquote C3) (unquote (unquote " +
+            "(cell-ref #f 3 3 #f #f)))))))")
+    // Symbols that are not references
+    #expect(lispkitTranslation("(* a.b self ... MD5x A0 a1 ZZZZ1 x.)") ==
+            "(* a.b self ... MD5x A0 a1 ZZZZ1 x.)")
+    // Without references, reference symbols are variables
+    #expect(lispkitTranslation("(define A1 (+ B2 1))", references: false) ==
+            "(define A1 (+ B2 1))")
+    #expect(lispkitTranslation("(+ 1") .hasPrefix("error: "))
   }
 }

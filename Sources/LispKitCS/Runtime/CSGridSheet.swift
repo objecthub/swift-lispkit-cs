@@ -226,21 +226,31 @@ public final class CSGridSheet: CSSheet {
     self.workbook.invalidate([(self, pos)])
   }
 
-  /// Sets the cell at `column` and `row` to formula `source` (without a leading `=`).
-  /// Syntax errors are thrown and leave the cell unchanged.
-  public func set(formula source: String, column: Int, row: Int) throws {
-    let formula = try self.workbook.cs.makeFormula(source, in: self.workbook.env)
+  /// Sets the cell at `column` and `row` to formula `source` (without its leading `=` or
+  /// `#=`), written in `syntax`. Syntax errors are thrown and leave the cell unchanged.
+  public func set(formula source: String,
+                  syntax: CSSyntax = .cs,
+                  column: Int,
+                  row: Int) throws {
+    let formula = try self.workbook.cs.makeFormula(source,
+                                                   options: syntax == .cs ? .formula
+                                                                          : .lispkitFormula,
+                                                   in: self.workbook.env)
     let pos = Position(column: column, row: row)
     self.cells[pos] = .formula(formula, nil)
     self.workbook.invalidate([(self, pos)])
   }
 
-  /// Sets a cell to `input`, as if it was typed into the cell: a formula if it starts with
-  /// `=`, an exact integer, a floating-point number or a boolean (`true`, `false`, in any
-  /// case) if it is one, an empty cell if it is empty, and a string otherwise.
+  /// Sets a cell to `input`, as if it was typed into the cell: a formula in CS syntax if it
+  /// starts with `=`, a formula in LispKit syntax if it starts with `#=`, an exact integer,
+  /// a floating-point number or a boolean (`true`, `false`, in any case) if it is one, an
+  /// empty cell if it is empty, and a string otherwise.
   public func set(input: String, column: Int, row: Int) throws {
     if input.hasPrefix("=") {
-      try self.set(formula: String(input.dropFirst()), column: column, row: row)
+      try self.set(formula: String(input.dropFirst()), syntax: .cs, column: column, row: row)
+    } else if input.hasPrefix("#=") {
+      try self.set(formula: String(input.dropFirst(2)), syntax: .lispkit,
+                   column: column, row: row)
     } else {
       self.set(CSGridSheet.value(of: input), column: column, row: row)
     }
@@ -282,12 +292,38 @@ public final class CSGridSheet: CSSheet {
 
   // MARK: - Reading cells
 
-  /// Returns the formula source of a formula cell, or nil.
-  public func formula(column: Int, row: Int) -> String? {
+  /// Returns the formula of a formula cell, or nil.
+  public func formula(column: Int, row: Int) -> CSFormula? {
     guard case .some(.formula(let formula, _)) = self.cells[Position(column: column, row: row)] else {
       return nil
     }
-    return formula.source
+    return formula
+  }
+
+  /// Returns the text shown in the cell at `column` and `row`, computing it if it is
+  /// pending: the display form of its value, in the syntax of its formula for formula cells
+  /// (strings without quotes, `#t` or `true`), or `#ERROR: ` followed by the error message.
+  public func text(column: Int, row: Int) -> String {
+    let result = self.result(column: column, row: row)
+    if let error = result.error {
+      return "#ERROR: " + error.message
+    }
+    let syntax = self.formula(column: column, row: row)?.syntax ?? .cs
+    switch result.value ?? .void {
+      case .void:
+        return ""
+      case let value:
+        return self.workbook.cs.display(value, syntax: syntax)
+    }
+  }
+
+  /// Returns the text shown in the cell with name `name`, e.g. `B3`.
+  public func text(_ name: String) throws -> String {
+    guard let ref = CSReferenceName.parse(name), ref.isCell,
+          let column = ref.from.column, let row = ref.from.row else {
+      throw RuntimeError.custom("error", "invalid cell name $0", [.makeString(name)])
+    }
+    return self.text(column: column, row: row)
   }
 
   /// Returns the result of the cell at `column` and `row`, computing it if it is pending.
