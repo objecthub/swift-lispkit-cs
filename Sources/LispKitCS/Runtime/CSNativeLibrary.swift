@@ -51,6 +51,21 @@ public final class CSNativeLibrary: NativeLibrary {
     self.define(Procedure("cs-type-id", self.typeId))
     self.define(Procedure("cs-variant-name", self.variantName))
     self.define(Procedure("cs-load", self.load))
+    // Sheets and formulas [F5, F12]
+    self.define(Procedure("sheet?", self.isSheet))
+    self.define(Procedure("sheet-name", self.sheetName))
+    self.define(Procedure("formula?", self.isFormula))
+    self.define(Procedure("current-sheet", self.currentSheet))
+    self.define(Procedure("cs-sheet", self.sheet))
+    self.define(Procedure("cs-sheet-cell", self.sheetCell))
+    self.define(Procedure("cs-used-area", self.usedArea))
+    self.define(Procedure("cs-record-range!", self.recordRange))
+    self.define(Procedure("cs-begin-formula!", self.beginFormula))
+    self.define(Procedure("cs-end-formula!", self.endFormula))
+    self.define(Procedure("cs-formula-procedure", self.formulaProcedure))
+    self.define(Procedure("table-ref", self.tableRef))
+    self.define(Procedure("cs-reference-name", self.referenceName))
+    self.define(Procedure("cs-parse-reference", self.parseReference))
   }
 
   /// Returns the written form of `expr` as a string.
@@ -81,6 +96,196 @@ public final class CSNativeLibrary: NativeLibrary {
       return .false
     }
     return .symbol(name)
+  }
+
+  // MARK: - Sheets and formulas [F5, F12]
+
+  private func asSheet(_ expr: Expr) throws -> CSSheet {
+    guard case .object(let obj) = expr, let sheet = obj as? CSSheet else {
+      throw RuntimeError.type(expr, expected: [CSSheet.type])
+    }
+    return sheet
+  }
+
+  private func asFormula(_ expr: Expr) throws -> CSFormula {
+    guard case .object(let obj) = expr, let formula = obj as? CSFormula else {
+      throw RuntimeError.type(expr, expected: [CSFormula.type])
+    }
+    return formula
+  }
+
+  /// Returns a coordinate, a non-negative fixnum, or nil for `#f` if `optional` is true.
+  private func coordinate(_ expr: Expr, optional: Bool = false) throws -> Int? {
+    if optional && expr.isFalse {
+      return nil
+    }
+    guard case .fixnum(let num) = expr, num >= 0, num <= Int64(Int32.max) else {
+      throw RuntimeError.custom("error", "invalid sheet coordinate $0; coordinates are " +
+                                "non-negative exact integers", [expr])
+    }
+    return Int(num)
+  }
+
+  private func coordinateExpr(_ value: Int?) -> Expr {
+    return value.map { .fixnum(Int64($0)) } ?? .false
+  }
+
+  private func isSheet(_ expr: Expr) -> Expr {
+    guard case .object(let obj) = expr else {
+      return .false
+    }
+    return .makeBoolean(obj is CSSheet)
+  }
+
+  private func sheetName(_ expr: Expr) throws -> Expr {
+    return .makeString(try self.asSheet(expr).name)
+  }
+
+  private func isFormula(_ expr: Expr) -> Expr {
+    guard case .object(let obj) = expr else {
+      return .false
+    }
+    return .makeBoolean(obj is CSFormula)
+  }
+
+  /// `current-sheet()` returns the current sheet (`Self`).
+  private func currentSheet() throws -> Expr {
+    guard let sheet = try self.csContext().currentSheet else {
+      throw RuntimeError.custom("error", "there is no current sheet; Self and references " +
+                                "without a sheet can only be used in formulas", [])
+    }
+    return .object(sheet)
+  }
+
+  /// `(cs-sheet s)` returns sheet `s`, or the current sheet if `s` is `#f`.
+  private func sheet(_ expr: Expr) throws -> Expr {
+    if expr.isFalse {
+      return try self.currentSheet()
+    }
+    return .object(try self.asSheet(expr))
+  }
+
+  /// `(cs-sheet-cell sheet column row record)` returns the value of a cell, or its formula
+  /// if the cell is pending. If `record` is true, the cell is recorded as a dependency.
+  private func sheetCell(_ sheet: Expr, _ column: Expr, _ row: Expr, _ record: Expr) throws -> Expr {
+    let sheet = try self.asSheet(sheet)
+    let column = try self.coordinate(column)!
+    let row = try self.coordinate(row)!
+    let cs = try self.csContext()
+    if record.isTrue {
+      cs.record(.cell(sheet, column: column, row: row))
+    }
+    switch try sheet.cell(column: column, row: row) {
+      case .value(let value):
+        return value
+      case .pending(let formula):
+        return .object(formula)
+    }
+  }
+
+  /// `(cs-used-area sheet)` returns the used area of `sheet` as a list
+  /// `(column1 row1 column2 row2)`, or `#f` if the sheet is empty.
+  private func usedArea(_ sheet: Expr) throws -> Expr {
+    guard let area = try self.asSheet(sheet).usedArea else {
+      return .false
+    }
+    return .makeList(.fixnum(Int64(area.columns.lowerBound)), .fixnum(Int64(area.rows.lowerBound)),
+                     .fixnum(Int64(area.columns.upperBound)), .fixnum(Int64(area.rows.upperBound)))
+  }
+
+  /// `(cs-record-range! sheet column1 row1 column2 row2)` records a range as a dependency.
+  private func recordRange(args: Arguments) throws -> Expr {
+    guard args.count == 5 else {
+      throw RuntimeError.argumentCount(of: "cs-record-range!", min: 5, max: 5,
+                                       args: .makeList(args))
+    }
+    let a = Array(args)
+    try self.csContext().record(.range(try self.asSheet(a[0]),
+                                       column1: try self.coordinate(a[1], optional: true),
+                                       row1: try self.coordinate(a[2], optional: true),
+                                       column2: try self.coordinate(a[3], optional: true),
+                                       row2: try self.coordinate(a[4], optional: true)))
+    return .void
+  }
+
+  /// `(cs-begin-formula! sheet column row)` starts the evaluation of a formula of `sheet`;
+  /// `column` and `row` are `#f` for a formula that is not the formula of a cell.
+  private func beginFormula(_ sheet: Expr, _ column: Expr, _ row: Expr) throws -> Expr {
+    try self.csContext().beginFormula(sheet: try self.asSheet(sheet),
+                                      column: try self.coordinate(column, optional: true),
+                                      row: try self.coordinate(row, optional: true))
+    return .void
+  }
+
+  /// `(cs-end-formula! outcome)` ends the innermost formula evaluation.
+  private func endFormula(_ outcome: Expr) throws -> Expr {
+    try self.csContext().endFormula(outcome)
+    return .void
+  }
+
+  /// `(cs-formula-procedure formula)` returns the compiled formula as a thunk.
+  private func formulaProcedure(_ formula: Expr) throws -> Expr {
+    return .procedure(try self.asFormula(formula).procedure())
+  }
+
+  /// `table-ref(sheet, name)` returns the named table `name` of `sheet` [F12].
+  private func tableRef(_ sheet: Expr, _ name: Expr) throws -> Expr {
+    let sheet = try self.asSheet(sheet)
+    let tableName: String
+    switch name {
+      case .symbol(let sym):
+        tableName = sym.identifier
+      case .string(let str):
+        tableName = str as String
+      default:
+        throw RuntimeError.type(name, expected: [.strType, .symbolType])
+    }
+    try self.csContext().record(.table(sheet, name: tableName))
+    guard let frame = try sheet.table(named: tableName) else {
+      throw RuntimeError.custom("error", "sheet $0 has no table $1",
+                                [.makeString(sheet.name), .makeString(tableName)])
+    }
+    return .object(NativeDataFrame(frame))
+  }
+
+  /// `(cs-reference-name column1 row1 [column2 row2])` returns the name of a cell, or of a
+  /// range if four coordinates are given.
+  private func referenceName(args: Arguments) throws -> Expr {
+    let a = Array(args)
+    switch a.count {
+      case 2:
+        return .makeString(CSReferenceName.cell(column: try self.coordinate(a[0])!,
+                                                 row: try self.coordinate(a[1])!))
+      case 4:
+        let c1 = try self.coordinate(a[0], optional: true)
+        let r1 = try self.coordinate(a[1], optional: true)
+        let c2 = try self.coordinate(a[2], optional: true)
+        let r2 = try self.coordinate(a[3], optional: true)
+        guard (c1 == nil) == (c2 == nil), (r1 == nil) == (r2 == nil),
+              c1 != nil || r1 != nil else {
+          throw RuntimeError.custom("error", "invalid range coordinates $0", [.makeList(args)])
+        }
+        return .makeString(CSReferenceName.range(column1: c1, row1: r1, column2: c2, row2: r2))
+      default:
+        throw RuntimeError.argumentCount(of: "cs-reference-name", min: 2, max: 4,
+                                         args: .makeList(args))
+    }
+  }
+
+  /// `(cs-parse-reference name)` parses a cell or range name and returns a list
+  /// `(kind column1 row1 column2 row2)`, where `kind` is `cell` for a cell name and `range`
+  /// otherwise; for a cell name, the second coordinates equal the first. Malformed names
+  /// are errors.
+  private func parseReference(_ name: Expr) throws -> Expr {
+    let str = try name.asString()
+    guard let ref = CSReferenceName.parse(str) else {
+      throw RuntimeError.custom("error", "invalid cell or range name $0", [name])
+    }
+    let to = ref.to ?? ref.from
+    let kind = self.context.symbols.intern(ref.isCell ? "cell" : "range")
+    return .makeList(.symbol(kind),
+                     self.coordinateExpr(ref.from.column), self.coordinateExpr(ref.from.row),
+                     self.coordinateExpr(to.column), self.coordinateExpr(to.row))
   }
 
   // MARK: - Loading CS files

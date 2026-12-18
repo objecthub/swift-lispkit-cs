@@ -1,0 +1,9 @@
+order,sku,quantity,region
+1001,P1,2,North
+1002,P3,1,South
+1003,P5,20,North
+1004,P4,4,East
+1005,P2,,South
+1006,P5,15,East
+1007,P1,3,South
+1008,P3,2,North

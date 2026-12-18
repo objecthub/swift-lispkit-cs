@@ -1,0 +1,20 @@
+Current sheet: Store
+Title: "Store dashboard"
+Tax rate: 0.08
+Same cell: true
+Settings: #table[Setting, Value; "Tax rate", 0.08; "Bulk order", 10.0]
+Product columns: ["sku", "name", "category", "price"]
+Number of orders: 8
+First order: [1001, "P1", 2, "North"]
+Quantities: #[2, 1, 20, 4, {}, 15, 3, 2]
+Regions: #["North", "South", "North", "East", "South", "East", "South", "North"]
+Largest orders: #table[order, sku, total; 1008, "P3", 498.0; 1004, "P4", 476.0; 1002, "P3", 249.0; 1007, "P1", 118.5; 1003, "P5", 90.0; 1001, "P1", 79.0; 1006, "P5", 67.5; 1005, "P2", 0.0]
+A8 Orders: 8
+A9 Units sold: 47
+A10 Revenue: 1578.0
+A11 Revenue with tax: 1704.24
+A12 Bulk orders: 2
+A13 Best seller: "Notebook"
+Revenue per category: #table[category, revenue; "Furniture", 1223.0; "Lighting", 197.5; "Paper", 157.5]
+Returns: "sheet \"Store\" has no table \"Returns\""
+Empty cell: "error"

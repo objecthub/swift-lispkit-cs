@@ -86,6 +86,7 @@ public final class CSContext {
     self.context = native.context
     self.core = try CSCoreEnvironment(context: native.context)
     self.printer = native.printer
+    self.printer.currentSheet = { [unowned self] in self.currentSheet }
   }
 
   /// The evaluations in progress, innermost last: their environments and options
@@ -243,9 +244,17 @@ public final class CSContext {
     guard let evaluator = self.context.evaluator else {
       throw RuntimeError.custom("error", "the LispKit context has no evaluator", [])
     }
+    // LispKit cannot start a top-level evaluation while it is evaluating code, e.g. when a
+    // sheet hook evaluates a program
+    guard !evaluator.isRunning() else {
+      throw RuntimeError.custom("error", "cannot evaluate CS code while LispKit evaluates code", [])
+    }
     self.evaluations.append((env, options))
+    let formulaDepth = self.formulaFrames.count
     defer {
       self.evaluations.removeLast()
+      // Formulas of pending cells that did not end, e.g. because of `exit`
+      self.formulaFrames.removeLast(self.formulaFrames.count - formulaDepth)
     }
     let result = evaluator.execute { machine in
       var res = Expr.void
@@ -271,6 +280,216 @@ public final class CSContext {
       throw error
     }
     return result
+  }
+
+  // MARK: - Sheets and formulas [F5, F12]
+
+  /// The sheet that `Self` and references without a sheet denote outside of formula
+  /// evaluations, e.g. in a REPL with a sheet. Nil by default: then `Self` and such
+  /// references are errors outside of formulas.
+  public var defaultSheet: CSSheet? = nil
+
+  /// A formula evaluation in progress: its sheet, its cell (if any) and what it read
+  internal final class FormulaFrame {
+    let sheet: CSSheet
+    let column: Int?
+    let row: Int?
+    var dependencies: [CSDependency] = []
+    var recorded: Set<CSDependency> = []
+
+    init(sheet: CSSheet, column: Int?, row: Int?) {
+      self.sheet = sheet
+      self.column = column
+      self.row = row
+    }
+
+    func record(_ dependency: CSDependency) {
+      if self.recorded.insert(dependency).inserted {
+        self.dependencies.append(dependency)
+      }
+    }
+  }
+
+  /// The formula evaluations in progress, innermost last. A formula that reads a pending
+  /// cell evaluates the cell's formula within its own evaluation.
+  internal private(set) var formulaFrames: [FormulaFrame] = []
+
+  /// The result of the outermost formula evaluation that ended last
+  private var lastFormulaResult: CSFormulaResult? = nil
+
+  /// The current sheet: the sheet of the innermost formula evaluation in progress, or
+  /// `defaultSheet` outside of formula evaluations.
+  public var currentSheet: CSSheet? {
+    return self.formulaFrames.last?.sheet ?? self.defaultSheet
+  }
+
+  /// Binds the name of `sheet` to `sheet` in the global environment `env` (by default,
+  /// `environment`), so that references such as `Data.A1` reach it. A definition of the
+  /// same name in `env` replaces the binding.
+  public func bind(sheet: CSSheet, in env: Env? = nil) throws {
+    guard let environment = try (env ?? self.environment).environment else {
+      throw RuntimeError.custom("error", "cannot bind a sheet in a local environment", [])
+    }
+    environment.define(self.context.symbols.intern(sheet.name), as: .object(sheet))
+  }
+
+  /// Parses and translates `source`, a formula without a leading `=`, for evaluation in
+  /// `env` (by default, `environment`). Spreadsheet references are enabled. Syntax errors
+  /// are thrown.
+  public func makeFormula(_ source: String,
+                          in env: Env? = nil,
+                          sourceId: UInt16 = SourceManager.consoleSourceId) throws -> CSFormula {
+    guard let environment = try (env ?? self.environment).environment else {
+      throw RuntimeError.custom("error", "formulas need a global environment", [])
+    }
+    let expr = try self.compile(formula: source, sourceId: sourceId, options: .formula)
+    return CSFormula(source: source,
+                     references: self.references(in: source),
+                     expr: expr,
+                     environment: environment)
+  }
+
+  /// Returns the spreadsheet references of formula `source`.
+  private func references(in source: String) -> [CSFormulaReference] {
+    let tokens = CSScanner(source: source,
+                           symbols: self.context.symbols,
+                           referencesEnabled: true,
+                           diagnostics: CSDiagnostics()).scan()
+    // Maps the positions of the tokens to offsets in Unicode scalars
+    var offsets: [CSPosition: Int] = [:]
+    var line = 1
+    var column = 1
+    let scalars = Array(source.unicodeScalars)
+    for (i, ch) in scalars.enumerated() {
+      offsets[CSPosition(line: line, column: column)] = offsets[CSPosition(line: line,
+                                                                           column: column)] ?? i
+      if ch == "\n" || (ch == "\r" && (i + 1 == scalars.count || scalars[i + 1] != "\n")) {
+        line += 1
+        column = 1
+      } else if ch != "\r" {
+        column += 1
+      }
+    }
+    offsets[CSPosition(line: line, column: column)] = scalars.count
+    var res: [CSFormulaReference] = []
+    for (i, token) in tokens.enumerated() {
+      guard token.kind == .reference, let ref = token.reference,
+            let start = offsets[token.pos], let end = offsets[token.end] else {
+        continue
+      }
+      var sheet: String? = nil
+      if i >= 2 && tokens[i - 1].isPunct(".") && !tokens[i - 1].spaceBefore &&
+         tokens[i - 2].kind == .ident {
+        sheet = tokens[i - 2].lexeme
+      }
+      res.append(CSFormulaReference(reference: ref, offset: start, length: end - start,
+                                    sheet: sheet))
+    }
+    return res
+  }
+
+  /// Evaluates `formula` with `sheet` as the current sheet and returns its value or error,
+  /// together with its dependencies. Errors are returned, never thrown. If `column` and `row`
+  /// are given, the formula is the formula of that cell of `sheet`: the result is also
+  /// reported with `sheet.computed(_:column:row:)`, and a formula that reads its own cell,
+  /// directly or through other pending cells, fails with a circular reference error.
+  ///
+  /// Formulas that read pending cells (see `CSSheet.cell(column:row:)`) evaluate them
+  /// within this evaluation. This method must not be called while LispKit evaluates code,
+  /// e.g. from within `CSSheet.cell(column:row:)`.
+  public func evaluate(_ formula: CSFormula,
+                       sheet: CSSheet,
+                       column: Int? = nil,
+                       row: Int? = nil) -> CSFormulaResult {
+    func failure(_ error: RuntimeError) -> CSFormulaResult {
+      return CSFormulaResult(value: nil, error: error, dependencies: [])
+    }
+    guard let evaluator = self.context.evaluator else {
+      return failure(RuntimeError.custom("error", "the LispKit context has no evaluator", []))
+    }
+    guard !evaluator.isRunning() else {
+      return failure(RuntimeError.custom("error",
+        "cannot evaluate a formula while LispKit evaluates code; " +
+        "return pending cells from CSSheet.cell(column:row:) instead", []))
+    }
+    let sym = self.context.symbols.intern("cs-evaluate-formula")
+    guard case .some(.procedure(let proc)) = self.core.environment[sym] else {
+      return failure(RuntimeError.custom("error", "cannot find cs-evaluate-formula", []))
+    }
+    let depth = self.formulaFrames.count
+    self.lastFormulaResult = nil
+    defer {
+      self.formulaFrames.removeLast(self.formulaFrames.count - depth)
+    }
+    let args: Expr = .makeList(.object(sheet),
+                               column.map { .fixnum(Int64($0)) } ?? .false,
+                               row.map { .fixnum(Int64($0)) } ?? .false,
+                               .object(formula))
+    let result = evaluator.execute { machine in
+      try machine.apply(.procedure(proc), to: args)
+    }
+    if let res = self.lastFormulaResult {
+      return res
+    }
+    if case .error(let error) = result {
+      return failure(error)
+    }
+    if evaluator.exitTriggered {
+      return failure(RuntimeError.custom("error", "formula $0 called exit",
+                                         [.makeString(formula.source)]))
+    }
+    return failure(RuntimeError.custom("error", "evaluation of formula $0 ended unexpectedly",
+                                       [.makeString(formula.source)]))
+  }
+
+  /// Starts the evaluation of `formula` with `sheet` as the current sheet; for the formula
+  /// of a cell, fails if the cell is already being evaluated.
+  internal func beginFormula(sheet: CSSheet, column: Int?, row: Int?) throws {
+    if let column = column, let row = row,
+       let start = self.formulaFrames.firstIndex(where: {
+         $0.sheet === sheet && $0.column == column && $0.row == row
+       }) {
+      let cells = self.formulaFrames[start...].map { frame in
+        (frame.sheet === sheet ? "" : frame.sheet.name + ".") +
+          CSReferenceName.cell(column: frame.column!, row: frame.row!)
+      }
+      throw RuntimeError.custom("error", "circular reference: $0",
+                                [.makeString((cells + [cells[0]]).joined(separator: " → "))])
+    }
+    self.formulaFrames.append(FormulaFrame(sheet: sheet, column: column, row: row))
+  }
+
+  /// Ends the innermost formula evaluation with `outcome`, which is `(ok . value)` or
+  /// `(error . obj)`, and reports the result to the sheet of a cell formula.
+  internal func endFormula(_ outcome: Expr) throws {
+    guard let frame = self.formulaFrames.popLast() else {
+      throw RuntimeError.custom("error", "no formula evaluation in progress", [])
+    }
+    let result: CSFormulaResult
+    switch outcome {
+      case .pair(.symbol(let status), let obj) where status.identifier == "ok":
+        result = CSFormulaResult(value: obj, error: nil, dependencies: frame.dependencies)
+      case .pair(_, .error(let error)):
+        result = CSFormulaResult(value: nil, error: error, dependencies: frame.dependencies)
+      case .pair(_, let obj):
+        result = CSFormulaResult(value: nil,
+                                 error: RuntimeError.custom("error", "uncaught exception: $0",
+                                                            [obj]),
+                                 dependencies: frame.dependencies)
+      default:
+        throw RuntimeError.custom("error", "invalid formula outcome $0", [outcome])
+    }
+    if let column = frame.column, let row = frame.row {
+      frame.sheet.computed(result, column: column, row: row)
+    }
+    if self.formulaFrames.isEmpty {
+      self.lastFormulaResult = result
+    }
+  }
+
+  /// Records `dependency` for the innermost formula evaluation in progress.
+  internal func record(_ dependency: CSDependency) {
+    self.formulaFrames.last?.record(dependency)
   }
 
   // MARK: - Errors

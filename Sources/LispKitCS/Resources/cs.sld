@@ -11,9 +11,13 @@
 ;;; Every table feature is a procedure of this library or of `(lispkit data-frame)`, so
 ;;; tables remain usable from Scheme code.
 ;;;
+;;; Spreadsheet references (F5, F12) read cells of sheets, which are host objects
+;;; implemented in Swift (`CSSheet`). Cell identifiers and ranges are records of this
+;;; library; reading cells, evaluating formulas and recording what they read is done
+;;; together with `(lispkit cs native)`.
+;;;
 ;;; The printer (F9) and `cs-load`, which loads CS files, are implemented natively by
-;;; `(lispkit cs native)`. Spreadsheet references (F5, F12) are not implemented yet; their
-;;; procedures raise "not yet supported" errors.
+;;; `(lispkit cs native)`.
 ;;;
 ;;; Author: Matthias Zenger
 ;;; Copyright © 2026 Matthias Zenger. All rights reserved.
@@ -76,9 +80,27 @@
           cell-ref
           range-ref
           cell-id
+          cell-id?
+          cell-id-sheet
+          cell-id-column
+          cell-id-row
           cell-range
+          cell-range?
+          cell-range-sheet
+          cell-range-column1
+          cell-range-row1
+          cell-range-column2
+          cell-range-row2
+          range-values
           current-sheet
-          cell-name)
+          sheet?
+          sheet-name
+          formula?
+          cell-name
+          range-name
+          name->cell-id
+          name->cell-range
+          cs-evaluate-formula)
 
   (import (lispkit base)
           (lispkit hashtable)
@@ -338,6 +360,8 @@
               (if (data-frame-has-column? obj name)
                   (cs-table-column obj name)
                   (error "table has no column $0" name)))
+            ((sheet? obj)
+              (table-ref obj name))
             ((cs-type-id obj)
               (cs-datatype-member obj name))
             (else
@@ -353,6 +377,8 @@
               (hashtable-set! obj name value))
             ((data-frame? obj)
               (error "cannot set column $0 of a table: tables are immutable" name))
+            ((sheet? obj)
+              (error "cannot set member $0 of sheet $1: sheets are read-only" name obj))
             ((cs-variant-name obj)
               (error "cannot set member $0 of $1: datatype values are immutable" name obj))
             (else
@@ -429,6 +455,8 @@
               (make-index-iterator coll
                                    data-frame-row-count
                                    (lambda (t i) (data-frame-row t i (void)))))
+            ((cell-range? coll)
+              (cs-range-iterator coll))
             ((procedure? coll)
               (lambda ()
                 (let ((x (coll)))
@@ -620,20 +648,210 @@
     (define (table-append t . ts)
       (apply data-frame-append t ts))
 
-    ;; Not yet supported: spreadsheet references (F5, F12)
+    ;; Spreadsheet references (F5, F12)
 
-    (define (cs-unsupported name)
-      (lambda args
-        (error "$0 is not yet supported" name)))
+    ;; Sheets are host objects (`sheet?`, `sheet-name`); `current-sheet` returns the sheet
+    ;; of the formula being evaluated, and `table-ref` a named table of a sheet. A sheet of
+    ;; `#f` stands for the current sheet. Coordinates are zero-based.
 
-    (define table-ref (cs-unsupported 'table-ref))
-    (define range->table (cs-unsupported 'range->table))
-    (define cell-ref (cs-unsupported 'cell-ref))
-    (define range-ref (cs-unsupported 'range-ref))
-    (define cell-id (cs-unsupported 'cell-id))
-    (define cell-range (cs-unsupported 'cell-range))
-    (define current-sheet (cs-unsupported 'current-sheet))
-    (define cell-name (cs-unsupported 'cell-name))
+    ;; Cell identifiers: the sheet is a sheet object, never #f
+    (define-record-type <cell-id>
+      (make-cell-id sheet column row)
+      cell-id?
+      (sheet cell-id-sheet)
+      (column cell-id-column)
+      (row cell-id-row))
+
+    ;; Ranges: whole columns and rows have #f for the missing coordinates
+    (define-record-type <cell-range>
+      (make-cell-range sheet column1 row1 column2 row2)
+      cell-range?
+      (sheet cell-range-sheet)
+      (column1 cell-range-column1)
+      (row1 cell-range-row1)
+      (column2 cell-range-column2)
+      (row2 cell-range-row2))
+
+    ;; The fields of cell identifiers and ranges are immutable
+    (cs-register-record! <cell-id> '())
+    (cs-register-record! <cell-range> '())
+
+    (define (cs-check-coordinate x)
+      (if (and (exact-integer? x) (>= x 0))
+          x
+          (error "invalid sheet coordinate $0; coordinates are non-negative exact integers" x)))
+
+    (define (cell-id sheet column row)
+      (make-cell-id (cs-sheet sheet) (cs-check-coordinate column) (cs-check-coordinate row)))
+
+    (define (cs-min a b)
+      (and a (if (< b a) b a)))
+
+    (define (cs-max a b)
+      (and a (if (> b a) b a)))
+
+    ;; Creates a range; the corners are normalized, so `C3:A1` is the range `A1:C3`
+    (define (cell-range sheet column1 row1 column2 row2)
+      (let ((sheet (cs-sheet sheet)))
+        (for-each (lambda (x) (if x (cs-check-coordinate x))) (list column1 row1 column2 row2))
+        (cs-reference-name column1 row1 column2 row2) ; checks the kinds of the coordinates
+        (make-cell-range sheet
+                         (cs-min column1 column2) (cs-min row1 row2)
+                         (cs-max column1 column2) (cs-max row1 row2))))
+
+    ;; Records range `r` as a dependency of the formula being evaluated
+    (define (cs-record-range r)
+      (cs-record-range! (cell-range-sheet r)
+                        (cell-range-column1 r) (cell-range-row1 r)
+                        (cell-range-column2 r) (cell-range-row2 r)))
+
+    ;; Returns the value of a cell; `(cell-ref id)` or `(cell-ref sheet column row ...)`.
+    ;; References map to `(cell-ref sheet column row column-abs row-abs)`.
+    (define (cell-ref sheet . args)
+      (cond ((and (cell-id? sheet) (null? args))
+              (cs-read-cell (cell-id-sheet sheet) (cell-id-column sheet) (cell-id-row sheet) #t))
+            ((and (pair? args) (pair? (cdr args)) (<= (length args) 4))
+              (cs-read-cell (cs-sheet sheet)
+                            (cs-check-coordinate (car args))
+                            (cs-check-coordinate (cadr args))
+                            #t))
+            (else
+              (error "cell-ref expects a cell identifier, or a sheet, a column and a row"))))
+
+    ;; Returns a range; references map to
+    ;; `(range-ref sheet column1 row1 column2 row2 column1-abs row1-abs column2-abs row2-abs)`
+    (define (range-ref sheet column1 row1 column2 row2 . abs)
+      (let ((r (cell-range sheet column1 row1 column2 row2)))
+        (cs-record-range r)
+        r))
+
+    ;; Reads the cell at `column` and `row` of `sheet`; a pending formula cell is computed
+    ;; first. If `record` is true, the cell is recorded as a dependency.
+    (define (cs-read-cell sheet column row record)
+      (let ((v (cs-sheet-cell sheet column row record)))
+        (if (formula? v)
+            (cs-compute-cell sheet column row v)
+            v)))
+
+    ;; Evaluates `formula` and returns `(ok . value)` or `(error . obj)`
+    (define (cs-run-formula formula)
+      (guard (e (#t (cons 'error e)))
+        (cons 'ok ((cs-formula-procedure formula)))))
+
+    ;; Computes the pending formula of a cell within the current evaluation; errors of the
+    ;; formula are raised in the code that reads the cell
+    (define (cs-compute-cell sheet column row formula)
+      (cs-begin-formula! sheet column row)
+      (let ((outcome (cs-run-formula formula)))
+        (cs-end-formula! outcome)
+        (if (eq? (car outcome) 'ok)
+            (cdr outcome)
+            (raise (cdr outcome)))))
+
+    ;; Evaluates a formula for `CSContext.evaluate`; `column` and `row` are #f for a formula
+    ;; that does not belong to a cell
+    (define (cs-evaluate-formula sheet column row formula)
+      (cs-begin-formula! sheet column row)
+      (cs-end-formula! (cs-run-formula formula)))
+
+    ;; Returns the bounds `(column1 row1 column2 row2)` of range `r`, with whole columns and
+    ;; rows limited to the used area of the sheet, or #f if `r` contains no cells
+    (define (cs-range-bounds r)
+      (let ((c1 (cell-range-column1 r))
+            (r1 (cell-range-row1 r))
+            (c2 (cell-range-column2 r))
+            (r2 (cell-range-row2 r)))
+        (if (and c1 r1)
+            (list c1 r1 c2 r2)
+            (let ((area (cs-used-area (cell-range-sheet r))))
+              (and area
+                   (list (or c1 (car area)) (or r1 (cadr area))
+                         (or c2 (caddr area)) (or r2 (cadddr area))))))))
+
+    ;; Returns an iterator over the cells of range `r` in row-major order, yielding
+    ;; `(id . value)` pairs; empty cells are included with a void value
+    (define (cs-range-iterator r)
+      (cs-record-range r)
+      (let ((bounds (cs-range-bounds r))
+            (sheet (cell-range-sheet r)))
+        (if (not bounds)
+            (lambda () cs-end)
+            (let ((c1 (car bounds))
+                  (c2 (caddr bounds))
+                  (r2 (cadddr bounds))
+                  (column (car bounds))
+                  (row (cadr bounds)))
+              (lambda ()
+                (if (> row r2)
+                    cs-end
+                    (let ((cell (cons (make-cell-id sheet column row)
+                                      (cs-read-cell sheet column row #f))))
+                      (if (< column c2)
+                          (set! column (+ column 1))
+                          (begin (set! column c1) (set! row (+ row 1))))
+                      cell)))))))
+
+    ;; Returns the values of the non-empty cells of range `r` in row-major order
+    (define (range-values r)
+      (let ((next (cs-range-iterator r)))
+        (let loop ((acc '()))
+          (let ((cell (next)))
+            (cond ((cs-end? cell) (reverse acc))
+                  ((void? (cdr cell)) (loop acc))
+                  (else (loop (cons (cdr cell) acc))))))))
+
+    ;; Returns the rows of range `r` as lists of values
+    (define (cs-range-rows r)
+      (cs-record-range r)
+      (let ((bounds (cs-range-bounds r))
+            (sheet (cell-range-sheet r)))
+        (if (not bounds)
+            '()
+            (let loop ((row (cadddr bounds)) (rows '()))
+              (if (< row (cadr bounds))
+                  rows
+                  (loop (- row 1)
+                        (cons (let cols ((column (caddr bounds)) (values '()))
+                                (if (< column (car bounds))
+                                    values
+                                    (cols (- column 1)
+                                          (cons (cs-read-cell sheet column row #f) values))))
+                              rows)))))))
+
+    ;; Converts range `r`, whose first row holds the column names, into a table
+    (define (range->table r)
+      (let ((rows (cs-range-rows r)))
+        (if (null? rows)
+            (error "range $0 has no header row" r))
+        (for-each (lambda (name)
+                    (if (not (and (string? name) (> (string-length name) 0)))
+                        (error "the header row of range $0 contains $1, which is not a column name"
+                               r name)))
+                  (car rows))
+        (cs-table (car rows) (cdr rows) '())))
+
+    ;; Cell and range names (F5)
+
+    (define (cell-name id)
+      (if (cell-id? id)
+          (cs-reference-name (cell-id-column id) (cell-id-row id))
+          (error "$0 is not a cell identifier" id)))
+
+    (define (range-name r)
+      (if (cell-range? r)
+          (cs-reference-name (cell-range-column1 r) (cell-range-row1 r)
+                             (cell-range-column2 r) (cell-range-row2 r))
+          (error "$0 is not a range" r)))
+
+    (define (name->cell-id sheet name)
+      (let ((ref (cs-parse-reference name)))
+        (if (eq? (car ref) 'cell)
+            (make-cell-id (cs-sheet sheet) (cadr ref) (caddr ref))
+            (error "invalid cell name $0" name))))
+
+    (define (name->cell-range sheet name)
+      (let ((ref (cdr (cs-parse-reference name))))
+        (cell-range sheet (car ref) (cadr ref) (caddr ref) (cadddr ref))))
   )
 )
 
@@ -673,9 +891,26 @@
           cell-ref
           range-ref
           cell-id
+          cell-id?
+          cell-id-sheet
+          cell-id-column
+          cell-id-row
           cell-range
+          cell-range?
+          cell-range-sheet
+          cell-range-column1
+          cell-range-row1
+          cell-range-column2
+          cell-range-row2
+          range-values
           current-sheet
-          cell-name)
+          sheet?
+          sheet-name
+          formula?
+          cell-name
+          range-name
+          name->cell-id
+          name->cell-range)
 
   (import (lispkit cs runtime))
 )

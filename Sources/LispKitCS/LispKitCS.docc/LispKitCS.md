@@ -34,7 +34,6 @@ try context.bootstrap()
 let cs = try CSContext.shared(in: context)
 try cs.importLibraries(CSContext.defaultLibraries, into: cs.environment)
 let result = try cs.eval(program: "fib(n) := ...\nfib(20)")
-let total = try cs.eval(formula: "sum(A1:A10)")
 ```
 
 CS code is evaluated in ``CSContext/environment`` unless another environment is given. It
@@ -52,6 +51,24 @@ Whether spreadsheet references (`A1`, `B2:C5`, `Self`) are recognized is decided
 piece of code with ``CSOptions``: programs are parsed without references by default
 (``CSOptions/program``) and cell formulas with references (``CSOptions/formula``), so
 the same CS context serves both.
+
+Spreadsheets implement their sheets as subclasses of ``CSSheet``, which answer CS's reads of
+cells, used areas and named tables from the application's own model, and bind them by name
+with ``CSContext/bind(sheet:in:)``. A cell formula is compiled once with
+``CSContext/makeFormula(_:in:sourceId:)`` and evaluated with
+``CSContext/evaluate(_:sheet:column:row:)``, which returns a ``CSFormulaResult``: the value
+or the error, and the cells, ranges and tables the evaluation read (``CSDependency``). A
+sheet returns a formula cell whose value is not yet known as ``CSCell/pending(_:)``; CS
+then evaluates that formula within the evaluation that reads it, reports its result with
+``CSSheet/computed(_:column:row:)`` and detects circular references. ``CSWorkbook`` and
+``CSGridSheet`` are an in-memory reference implementation:
+
+```swift
+let book = try CSWorkbook(cs: cs)
+let sheet = try book.addSheet(named: "Data", csv: "Price,Qty\n1.5,10\n12,2")
+try sheet.set("C2", to: "=A2 * B2")
+let result = try sheet.result("C2")   // 15.0, depends on Data.A2 and Data.B2
+```
 
 Parsing never throws: ``CSContext/parse(program:)`` returns the syntax tree together with
 all diagnostics, and ``CSParseResult/isIncomplete`` tells a REPL that the input ended in the
@@ -81,6 +98,19 @@ that code (``CSContext/currentOptions``).
 - ``CSContext``
 - ``CSOptions``
 - ``CSCoreEnvironment``
+
+### Sheets and formulas
+
+- ``CSSheet``
+- ``CSCell``
+- ``CSArea``
+- ``CSFormula``
+- ``CSFormulaReference``
+- ``CSFormulaResult``
+- ``CSDependency``
+- ``CSReferenceName``
+- ``CSWorkbook``
+- ``CSGridSheet``
 
 ### Printing and REPL
 

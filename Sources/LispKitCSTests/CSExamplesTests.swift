@@ -33,7 +33,10 @@ import LispKit
     #expect(CSExamplesTests.examples.count >= 10)
   }
 
-  /// Every example gets its own context, so the examples can run in parallel.
+  /// Every example gets its own context, so the examples can run in parallel. An example
+  /// with a CSV file of the same name runs like `lispkit-cs --sheet <name>.csv <name>.lcs`:
+  /// the file is loaded as the current sheet, with the files `<name>.<table>.csv` as its
+  /// named tables, and references are enabled.
   @Test(arguments: CSExamplesTests.examples)
   func example(_ name: String) throws {
     let file = CSExamplesTests.directory
@@ -46,7 +49,14 @@ import LispKit
     let (context, delegate) = makeTestContext()
     let cs = try CSContext.shared(in: context)
     let env = try hostEnvironment(of: cs)
-    _ = try cs.eval(program: source, in: env)
+    let csv = CSExamplesTests.directory.appendingPathComponent(name).appendingPathExtension("csv")
+    var options = CSOptions.program
+    if FileManager.default.fileExists(atPath: csv.path) {
+      let workbook = try CSWorkbook(cs: cs, env: env)
+      cs.defaultSheet = try workbook.addSheet(contentsOf: csv)
+      options = .formula
+    }
+    _ = try cs.eval(program: source, options: options, in: env)
     #expect(delegate.output == expected)
   }
 }

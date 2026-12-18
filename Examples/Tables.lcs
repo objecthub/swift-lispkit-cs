@@ -21,7 +21,11 @@ orders := #table[id: integer, day: date, region, product, quantity, price: doubl
                  7, #date[2024-03-04T12:00], "East",  "Desk",  3, 249;
                  8, #date[2024-03-11T12:00], "South", "Lamp",  5, {}]
 
-show(label, value) := { display(label & ": "); cs-write(value); newline() }
+show(label, value) := {
+  display(label & ": ")
+  cs-write(value)
+  newline()
+}
 
 show("Columns", table-columns(orders))
 show("Rows", table-size(orders))
@@ -29,12 +33,17 @@ show("First order", [orders[0][0], orders[0][3]])
 
 // A row is a list in column order; void stands for a missing value
 row-total(row) := match row {
-  case [_, _, _, _, q, p]: if q == {} || p == {} then {} else q * p
+  case [_, _, _, _, q, p]:
+    if q == {} || p == {} then {} else q * p
 }
 
 // A column is a vector; missing values are void
 known(xs) := [x for x in xs if x != {}]
-sum(xs) := { s := 0; for x in xs do s = s + x; s }
+sum(xs) := {
+  s := 0
+  for x in xs do s = s + x
+  s
+}
 show("Quantities", orders.quantity)
 show("Units sold", sum(known(orders.quantity)))
 show("Incomplete orders", [r[0] for r in orders if r[4] == {} || r[5] == {}])

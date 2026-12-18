@@ -28,6 +28,10 @@ public final class CSPrinter {
   /// Cache: names which are plain identifiers (true) or need backquotes (false)
   private var plainIdentifiers: [String: Bool] = [:]
 
+  /// Returns the current sheet; cell identifiers and ranges of other sheets are written
+  /// with the name of their sheet, e.g. `Data.A1` [F5]
+  public var currentSheet: (() -> CSSheet?)? = nil
+
   public init(symbols: SymbolTable) {
     self.symbols = symbols
   }
@@ -113,6 +117,10 @@ public final class CSPrinter {
           out += expr.description
           return
         }
+        if let reference = self.reference(typeName.identifier, coll.exprs) {
+          out += reference
+          return
+        }
         self.enter(coll, into: &out, path: &path) { out, path in
           out += self.identifier(CSPrinter.constructorName(typeName.identifier)) + "("
           self.writeElements(coll.exprs, into: &out, path: &path)
@@ -158,12 +166,53 @@ public final class CSPrinter {
           out += self.dateTime(dateTime.value, literal: true)
         } else if let table = obj as? NativeDataFrame {
           self.writeTable(table.frame, into: &out)
+        } else if let sheet = obj as? CSSheet {
+          out += self.identifier(sheet.name)
         } else {
           out += expr.description
         }
       default:
         out += expr.description
     }
+  }
+
+  /// Returns the written form of a cell identifier (`A1`, `Data.A1`) or a range (`A1:C3`,
+  /// `Data.B*`) with the given fields, or nil if `typeName` and `fields` are not those of
+  /// the prelude's `cell-id` and `cell-range` records [F5].
+  private func reference(_ typeName: String, _ fields: Exprs) -> String? {
+    func coordinate(_ expr: Expr) -> Int?? {
+      switch expr {
+        case .fixnum(let num) where num >= 0:
+          return .some(Int(num))
+        case .false:
+          return .some(nil)
+        default:
+          return nil
+      }
+    }
+    guard let first = fields.first, case .object(let obj) = first,
+          let sheet = obj as? CSSheet else {
+      return nil
+    }
+    let coordinates = fields.dropFirst().map(coordinate)
+    guard coordinates.allSatisfy({ $0 != nil }) else {
+      return nil
+    }
+    let coords = coordinates.map { $0! }
+    let name: String
+    if typeName == "<cell-id>" && coords.count == 2,
+       let column = coords[0], let row = coords[1] {
+      name = CSReferenceName.cell(column: column, row: row)
+    } else if typeName == "<cell-range>" && coords.count == 4 {
+      name = CSReferenceName.range(column1: coords[0], row1: coords[1],
+                                   column2: coords[2], row2: coords[3])
+    } else {
+      return nil
+    }
+    if let current = self.currentSheet?(), current === sheet {
+      return name
+    }
+    return self.identifier(sheet.name) + "." + name
   }
 
   /// Writes the contents of container `obj`, or `#<cycle>` if the container is already

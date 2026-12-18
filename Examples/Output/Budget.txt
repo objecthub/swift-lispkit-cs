@@ -1,0 +1,13 @@
+Current sheet: Budget
+Categories: ["Rent", "Food", "Travel", "Phone"]
+Rent in January: 1200
+Travel in January: {}
+Grand total: 5240.75
+Monthly totals: [1555.5, 1990, 1695.25]
+Average month: 1746.9166666666667
+Shares in percent: [68.7, 17.9, 10.9, 2.6]
+Largest expense: ["B2", 1200]
+Empty cells: [B4, F6]
+By total: #table[Category, Total; "Rent", 3600.0; "Food", 935.75; "Travel", 570.0; "Phone", 135.0]
+Budget.A1:B2: A1:B2
+Column E: ["Total", 3600, 935.75, 570, 135, 5240.75]

@@ -20,6 +20,8 @@ syntax. Each file starts with a comment that lists the features it shows.
 | [BankAccounts.lcs](BankAccounts.lcs) | Records, inheritance, exceptions and dates in a small bank | new |
 | [WordFrequency.lcs](WordFrequency.lcs) | Word counts, a bar chart and an index of a text | new |
 | [Tables.lcs](Tables.lcs) | A sales report with tables: filtering, sorting, totals and grouping | new |
+| [Budget.lcs](Budget.lcs) | A budget sheet ([Budget.csv](Budget.csv)) with formulas, ranges and spreadsheet functions | new |
+| [Store.lcs](Store.lcs) | A store dashboard ([Store.csv](Store.csv)) with the tables `Products` and `Orders`, explained step by step in [Sheets.md](../Documentation/Sheets.md) | new |
 
 ## Running the examples
 
@@ -27,6 +29,15 @@ Build the REPL as described in the main [README](../README.md) and pass a progra
 
 ```bash
 build/Build/Products/Debug/lispkit-cs Examples/Queens.lcs
+```
+
+`Budget.lcs` and `Store.lcs` read the sheets `Budget.csv` and `Store.csv`, which need to be
+loaded with `--sheet`; this also enables spreadsheet references. The files
+`Store.Products.csv` and `Store.Orders.csv` are loaded with `Store.csv` as its named tables
+`Products` and `Orders`:
+
+```bash
+build/Build/Products/Debug/lispkit-cs --sheet Examples/Budget.csv Examples/Budget.lcs
 ```
 
 To use the definitions of a program interactively, load it in the REPL with

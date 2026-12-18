@@ -1,0 +1,6 @@
+Category,Jan,Feb,Mar,Total,Share
+Rent,1200,1200,1200,=sum(B2:D2),=share(E2)
+Food,310.5,295,330.25,=sum(B3:D3),=share(E3)
+Travel,,450,120,=sum(B4:D4),=share(E4)
+Phone,45,45,45,=sum(B5:D5),=share(E5)
+Total,=sum(B2:B5),=sum(C2:C5),=sum(D2:D5),=sum(E2:E5),

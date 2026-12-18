@@ -22,12 +22,22 @@ import LispKitTools
 /// - Programs (`lispkit-cs program.lcs arg ...`) and preludes (`-p prelude.lcs`) are CS files.
 /// - Libraries imported with `-i` are imported into the CS environment.
 ///
-/// `--references` enables spreadsheet references (`A1`, `B2:C5`).
+/// `--references` enables spreadsheet references (`A1`, `B2:C5`). `--sheet data.csv` loads
+/// a CSV file into a sheet named after the file (`data`), with the files `data.<table>.csv`
+/// next to it as its named tables; it implies `--references`. The
+/// first sheet is the current sheet of the REPL, so `A1` and `Self` refer to it, and fields
+/// starting with `=` are formulas. Sheets are kept in a `CSWorkbook`.
 ///
 final class CSReplTool: LispKitRepl {
 
   /// Flag that enables spreadsheet references; registered with `flags` in the initializer
   private(set) var references: Option!
+
+  /// CSV files to load as sheets
+  private(set) var sheets: RepeatedArgument<String>!
+
+  /// The workbook with the sheets loaded with `--sheet`
+  private(set) var workbook: CSWorkbook?
 
   /// The CS context, created after the LispKit context is configured
   private(set) var cs: CSContext?
@@ -37,7 +47,7 @@ final class CSReplTool: LispKitRepl {
 
   /// The options for parsing programs and input
   private var options: CSOptions {
-    return CSOptions(referencesEnabled: self.references.wasSet)
+    return CSOptions(referencesEnabled: self.references.wasSet || self.sheets.wasSet)
   }
 
   /// Libraries to import into the environment, after the CS default libraries
@@ -51,6 +61,11 @@ final class CSReplTool: LispKitRepl {
                prompt: "cs> ")
     self.references = self.flags.option(nil, "references",
                                         description: "Enables spreadsheet references.")
+    self.sheets = self.flags.strings(nil, "sheet",
+                                     paramIdent: "file.csv",
+                                     description: "Loads a CSV file as a sheet; the first " +
+                                                  "sheet is the current sheet.",
+                                     greedy: false)
   }
 
   // MARK: - Configuration
@@ -120,6 +135,7 @@ final class CSReplTool: LispKitRepl {
       let env = try cs.environment
       try cs.importLibraries(self.libraries, into: env)
       self.env = env
+      try self.loadSheets(cs: cs, env: env)
     } catch let error as RuntimeError {
       print("cannot set up LispKit CS: \(error.printableDescription(context: context))")
       return false
@@ -135,6 +151,22 @@ final class CSReplTool: LispKitRepl {
       }
     }
     return true
+  }
+
+  /// Loads the CSV files given with `--sheet` into a workbook; each sheet is named after
+  /// its file and bound in `env`. The first sheet becomes the current sheet.
+  private func loadSheets(cs: CSContext, env: Env) throws {
+    guard let context = self.context, !self.sheets.value.isEmpty else {
+      return
+    }
+    let workbook = try CSWorkbook(cs: cs, env: env)
+    let current = context.fileHandler.currentDirectoryPath
+    for path in self.sheets.value {
+      try workbook.addSheet(contentsOf: URL(fileURLWithPath:
+                                              context.fileHandler.path(path, relativeTo: current)))
+    }
+    cs.defaultSheet = workbook.sheets.first
+    self.workbook = workbook
   }
 
   // MARK: - Evaluation

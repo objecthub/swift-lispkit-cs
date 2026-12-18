@@ -112,7 +112,11 @@ REPL. CS programs are stored in files with the extension `.lcs` ("LispKit with c
 syntax"); `.cs` would make editors treat them as C# code. `lispkit-cs program.lcs arg ...`
 runs a program, `-p prelude.lcs` runs a CS file before the REPL starts, `cs-load("file.lcs")`
 loads a CS file from within the REPL or a program, `-i "lispkit json"` imports a library,
-and `--references` enables spreadsheet references; `-h` lists all flags. As in LispKit's REPL, code is evaluated in
+`--references` enables spreadsheet references, and `--sheet data.csv` loads a CSV file as
+a sheet named `data` and makes it the current sheet, so that `A1`, `sum(B2:B9)` and `Self`
+refer to it (fields starting with `=` are formulas, and files `data.<table>.csv` become
+its named tables); `-h` lists all flags. [Sheets.md](Documentation/Sheets.md) explains
+how sheets, tables and formulas work in CS. As in LispKit's REPL, code is evaluated in
 LispKit's interaction environment, so Scheme files loaded with `load("file.scm")` define
 names that CS code can use. The REPL imports `(lispkit base)` and `(lispkit date-time)`;
 with `--r7rs`, it imports `(scheme base)` instead. Line editing needs a terminal whose `TERM`

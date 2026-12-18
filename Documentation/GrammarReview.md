@@ -13,6 +13,22 @@ This document accompanies `Sources/LispKitCS/Grammar.bnf`. Revision 14 encloses 
 
 ## Decision log
 
+### Spreadsheet references and host model (milestone 4)
+
+| Item | Decision | Where |
+|---|---|---|
+| Sheets | A host subclasses `CSSheet`, which answers reads of cells, the used area and named tables from the host's own model; sheets are LispKit values | F12 |
+| Sheet names | Bound as variables in the environment of the formulas (`CSContext.bind(sheet:in:)`); a definition of the same name hides the sheet | F5, F12 |
+| Hosts | Implemented in Swift; sheets implemented in Scheme are left for later | F12 |
+| Formulas | `CSContext.makeFormula` parses and translates a formula once; `CSContext.evaluate` returns its value or error and its dependencies, and never throws | F12 |
+| Dependencies | Recorded as cells, ranges and tables are read: a cell by `cell-ref`, a whole range by `range-ref` (also if it is never iterated), a table by `table-ref`; also for failed evaluations | F12 |
+| Pending cells | A sheet returns a formula cell whose value is unknown as pending; CS evaluates it within the evaluation that reads it and reports the result back to the sheet | F12 |
+| Cycles | CS detects circular references among pending cells; every formula on the cycle fails | F12 |
+| Current sheet | Dynamic: the sheet of the innermost formula being evaluated, so functions called from a formula see its sheet; `CSContext.defaultSheet` outside of formulas | F12 |
+| Relocation | Formulas keep their references with `$` markers and source positions; `relocated(columns:rows:)` moves the relative ones | F5 |
+| Reference implementation | `CSWorkbook` with `CSGridSheet`; the REPL loads CSV files as sheets with `--sheet` | — |
+| Procedures | `cell-ref`, `range-ref`, `cell-id`, `cell-range` and their predicates and accessors, `range-values`, `range->table`, `table-ref`, `current-sheet`, `sheet?`, `sheet-name`, `formula?`, `cell-name`, `range-name`, `name->cell-id`, `name->cell-range` | prelude |
+
 ### Tables (milestone 3)
 
 | Item | Decision | Where |
@@ -759,7 +775,7 @@ References are tokens only when the parser is configured with spreadsheet refere
 - **Absolute markers.** The `…a` arguments are `#t` for coordinates marked with `$` and `#f` otherwise. They do not affect evaluation, but they are in the AST, so the host can use them for formula copying and dependency tracking without re-scanning the source.
 - **Whole columns and rows** use `*` in place of the missing coordinate, and `#f` in the AST. Excel's `B:B` and `3:3` would collide with map entries (`[B:B]`) and case labels (`case 3:3`), so they are not used. `*` cannot otherwise follow a column letter in a reference-shaped word, and `*3` cannot otherwise start an operand. With references enabled, the identifier `B*` must be written as `` `B*` ``.
 - **Sheets.** `#f` stands for the current sheet. A sheet is any expression that evaluates to a sheet object, which keeps sheet names out of the grammar. `Self` (F12) is the current sheet, so `Self.A1` means `A1` and maps to `(cell-ref #f 0 0 …)`.
-- **Host hooks.** `cell-ref` and `range-ref` are prelude hooks that the host application installs, for example as parameter objects. Spreadsheet functions such as `sum` and `average` are host functions that accept ranges.
+- **Reading cells.** `cell-ref` and `range-ref` are procedures of the prelude. They read cells through the sheet object, which the host implements (F12). Spreadsheet functions such as `sum` and `average` are functions of the host or of a program that accept ranges; `range-values(r)` returns the values of the non-empty cells of a range in row-major order, so they are one line each.
 - **Read-only** (decided). Sheets and cells are not mutable from CS. References are never assignment targets (`A1 = 5` is a syntax error), and there is no `cell-set!` hook. A host changes cells by its own means, for example by recomputing formulas. Sheets are host objects; named tables within them are data frames (F12).
 - **Column limit** (decided). Columns have at most three letters, so the largest column is `ZZZ` (index 18277). The grammar imposes no other limit; a host with fewer columns or rows reports references beyond its sheet at runtime.
 
@@ -776,7 +792,7 @@ for (id, v) in A1:C3 do display(id.column :: v)
 - **Empty cells in expressions** (decided). Arithmetic on void is an error, so `A1 + 1` fails when `A1` is empty. Concatenation works: void displays as the empty string (F9), so `"Total: " & A1` is `"Total: "`. Host functions such as `sum` skip empty cells.
 - **Whole columns and rows** (`B*`, `*3`) extend over the sheet's used area, the smallest rectangle that contains all non-empty cells. Iterating `B*` on an empty sheet yields nothing.
 
-**Range values** (decided). `range-ref` returns a `cell-range` record of the prelude, with the immutable fields `sheet`, `column1`, `row1`, `column2` and `row2`. Whole columns and rows have `#f` for the missing coordinates. Like cell identifiers, ranges hold the sheet object and carry no `$` markers. They are iterable (cell objects in row-major order), `equal?` when their fields are, and printed as `A1:C3`, `B*` or `Data.*1:*3` (F9). Host functions such as `sum` accept them. Because `A1:C3` evaluates to the range itself, its printed form is readable, unlike that of a cell identifier.
+**Range values** (decided). `range-ref` returns a `cell-range` record of the prelude, with the immutable fields `sheet`, `column1`, `row1`, `column2` and `row2`. Its corners are normalized: `C3:A1` is the range `A1:C3`. Whole columns and rows have `#f` for the missing coordinates. Like cell identifiers, ranges hold the sheet object and carry no `$` markers. They are iterable (cell objects in row-major order), `equal?` when their fields are, and printed as `A1:C3`, `B*` or `Data.*1:*3` (F9). Host functions such as `sum` accept them. Because `A1:C3` evaluates to the range itself, its printed form is readable, unlike that of a cell identifier.
 
 Corner cases:
 
@@ -1067,7 +1083,7 @@ Tables are data frames (F11). Sheets use the host's own model, and named tables 
 Considerations common to all options:
 
 - **Snapshots.** In every option, CS code sees an immutable state during an evaluation, which suits read-only references (F5). Mutation stays with the host.
-- **Missing values** are void in CS and `#f` in data frames; the prelude converts at the boundary in every option.
+- **Missing values** are void in CS. Since milestone 3, void is also the missing value of data frames (F11), so no conversion is needed.
 - **Indexing.** With zero-based coordinates (F5), `A1` is row 0 of the grid in A, B and C, while in C a table's row 0 is its first data row below the header. In D they coincide.
 
 **Decision: C.** It keeps the spreadsheet familiar and needs no LispKit change, while giving CS data frames wherever data is tabular. B remains possible later if whole-sheet data-frame operations prove necessary.
@@ -1077,10 +1093,33 @@ What C means for CS:
 - **Sheets** are host objects. CS uses them only as the first argument of the hooks (`Data.A1`) and through member access (below). They are not data frames and are not iterable; ranges are.
 - **Cells** are read through `cell-ref` and `range-ref` (F5). The host answers them from its sparse model: an empty cell is void, and a formula cell yields its computed value.
 - **Named tables** are rectangular regions with a header row, which the user declares in the app. The header row gives the column names; it is not part of the data, so row 0 of a table is the first row below the header. The host infers or stores the column types. A table is read as a data frame snapshot, which the host caches until the region changes.
-- **Referring to tables** (decided). A table is always reached by member access on its sheet, which the prelude's `member-ref` delegates to a host hook (`table-ref sheet 'Sales`). Tables are never bound as variables: user definitions cannot shadow them, and table names never collide with references.
-- **`Self`** (decided) denotes the current sheet: `Self.Sales` is a table of the current sheet, `sum(Self.Sales.amount)` sums one of its columns, and `Self.A1` equals `A1`. With references enabled, `Self` is a reserved keyword that maps to the host hook `(current-sheet)`, so it cannot be redefined. In code that runs without a current sheet (a script outside a formula), `(current-sheet)` raises an error.
+- **Referring to tables** (decided). A table is always reached by member access on its sheet, which the prelude's `member-ref` delegates to `table-ref sheet 'Sales`, which asks the sheet. Tables are never bound as variables: user definitions cannot shadow them, and table names never collide with references.
+- **`Self`** (decided) denotes the current sheet: `Self.Sales` is a table of the current sheet, `sum(Self.Sales.amount)` sums one of its columns, and `Self.A1` equals `A1`. With references enabled, `Self` is a reserved keyword that maps to `(current-sheet)`, so it cannot be redefined. In code that runs without a current sheet (a script outside a formula), `(current-sheet)` raises an error.
 - **Ad-hoc tables.** `range->table(A1:D20)` converts a range whose first row holds the column names into a data frame, so data-frame operations also work on ranges that were not declared as tables.
-- **Dependencies.** A formula that refers to a table depends on its whole region, as it would on a range. The host derives this from the hooks it is asked to answer.
+- **Dependencies.** A formula that refers to a table depends on its whole region, as it would on a range. CS records the tables, ranges and cells a formula reads and returns them with its result (below).
+
+**The host interface** (decided, milestone 4). A host implements its sheets in Swift as subclasses of `CSSheet`:
+
+```swift
+open class CSSheet: NativeObject {
+  open var name: String                                      // Data.A1 prints with it
+  open func cell(column: Int, row: Int) throws -> CSCell     // .value(v), void if empty, or .pending(formula)
+  open var usedArea: CSArea?                                 // extent of B* and *3; nil if empty
+  open func table(named name: String) throws -> DataFrame?   // a named table, or nil
+  open func computed(_ result: CSFormulaResult, column: Int, row: Int)   // a formula's result
+}
+```
+
+- **Sheets** are LispKit values, bound by name in the environment of the formulas with `CSContext.bind(sheet:in:)`, so `Data.A1` and `` `Q1 Data`.A1 `` reach them without sheet names in the grammar. A user definition `Data := 5` in that environment hides the sheet. There is no global host object: every read goes to the sheet it concerns.
+- **Errors.** `cell(column:row:)` and `table(named:)` may throw, e.g. for a reference beyond the sheet or a cell whose formula failed; the error is raised in the code that reads the cell, where `try`/`catch` can handle it.
+- **Formulas.** `CSContext.makeFormula(source, in: env)` parses and translates a formula once, and compiles it on first use. `CSContext.evaluate(formula, sheet:, column:, row:)` evaluates it with `sheet` as the current sheet and returns a `CSFormulaResult`: the value or the error (syntax errors are thrown by `makeFormula`; nothing else is thrown), and the dependencies. If the formula belongs to a cell, the result is also passed to `computed`, as for pending cells.
+- **Pending cells.** A sheet need not compute its formulas ahead of time: `cell(column:row:)` returns a formula cell whose value is unknown as `.pending(formula)`. CS evaluates the formula within the evaluation that reads the cell, records its dependencies separately, reports the result with `computed`, and returns the value, or raises the error, in the formula that read the cell. A formula that reaches its own cell again fails with `circular reference: A1 → B1 → A1`, and so does every formula on the cycle that is read.
+- **Dependencies** are recorded per evaluation, in the order in which they are first read: a cell for `cell-ref` (also `cell-ref(id)`), the whole range for `range-ref` (also when a range is iterated or converted with `range->table`), and the table for `table-ref`. They follow the path the evaluation takes, and are also recorded for evaluations that fail, so that a formula that failed on an empty cell is recomputed when the cell changes. Ranges of whole columns and rows depend on the whole column or row, not only on its used area.
+- **The current sheet** is dynamic: `Self` and references without a sheet refer to the sheet of the innermost formula being evaluated, so a function defined in a program and called from a formula reads that formula's sheet. Outside of formulas, `CSContext.defaultSheet` is the current sheet (the REPL sets it with `--sheet`); without one, `current-sheet()` raises an error.
+- **Snapshots.** The host must not change cells while a formula is evaluated, and must not call `evaluate` from within `cell(column:row:)`; evaluation is synchronous.
+- **Copying formulas.** `CSFormula.references` lists the references of a formula with their `$` markers, source positions and sheet names, and `relocated(columns:rows:)` returns the source with the relative coordinates moved, as when a formula is copied to another cell.
+- **Reference implementation.** `CSWorkbook` holds in-memory sheets (`CSGridSheet`) whose cells are values or formulas; it caches formula results and, when a cell or table changes, clears the results that depend on it, across sheets. Cells can be loaded from CSV, where fields starting with `=` are formulas, and files `Name.Table.csv` next to `Name.csv` become named tables. The tests, the examples `Budget.lcs` and `Store.lcs` and the REPL's `--sheet` option use it.
+- **Guide.** [Sheets.md](Sheets.md) explains the sheet model, the evaluation model with the requirements for host applications, the API and formulas, with a guided tour of `Store.lcs`.
 
 
 ### [F13] Date literals (decided)
@@ -1127,14 +1166,16 @@ Corner cases:
 | `member-ref`, `member-set!` | `p.x`, `p.x = v` | records, maps, datatype values, tables (F4) |
 | `cs-register-datatype!` | datatype definitions | parameter names for member access (F10); exported |
 | `make-iterator` | `for`, comprehensions | F2, F7 |
-| `cell-ref`, `range-ref` | references | host hooks (F5); `cell-ref(id)` for a cell identifier |
-| `cell-id`, `cell-id?` | range iteration | record type `<cell-id>` with fields `sheet`, `column`, `row` (F5) |
-| `cell-range`, `cell-range?` | ranges | record type `<cell-range>` with fields `sheet`, `column1`, `row1`, `column2`, `row2` (F5) |
+| `cell-ref`, `range-ref` | references | read cells through the sheet (F5, F12); `cell-ref(id)` for a cell identifier |
+| `cell-id`, `cell-id?` | range iteration | record type `<cell-id>` with fields `sheet`, `column`, `row` (F5); accessors `cell-id-sheet` etc. |
+| `cell-range`, `cell-range?` | ranges | record type `<cell-range>` with fields `sheet`, `column1`, `row1`, `column2`, `row2` (F5); accessors `cell-range-sheet` etc. |
+| `range-values` | — | the values of the non-empty cells of a range, in row-major order (F5) |
 | `cs-table` | table literals | `make-data-frame` with void as missing values, after checking every value (F11) |
 | `table?`, `make-table`, `table-columns`, `table-size`, `table-rows`, `table-with-column`, `table-filter`, `table-select`, `table-sort`, `table-append` | — | table procedures (F11) |
 | `range->table` | — | a range with a header row as a data frame (F12) |
-| `table-ref` | `Data.Sales` | host hook: a named table of a sheet as a data frame (F12) |
-| `current-sheet` | `Self` | host hook: the current sheet (F12) |
+| `table-ref` | `Data.Sales` | a named table of a sheet as a data frame (F12) |
+| `current-sheet` | `Self` | the current sheet (F12) |
+| `sheet?`, `sheet-name`, `formula?` | — | sheets and formulas of the host (F12) |
 | `cell-name`, `range-name`, `name->cell-id`, `name->cell-range` | — | cell and range names (F5) |
 | `inf`, `nan` | — | `+inf.0`, `+nan.0` |
 | `cs-load` | — | `cs-load(path [, env])` evaluates a CS file, like `load` for Scheme files; by default in the environment of the calling CS code |
@@ -1183,6 +1224,13 @@ The third milestone (hardening of the core language) adds these points:
 - **One CS context per LispKit context.** LispKit creates one instance of the native library `(lispkit cs native)` per LispKit context; it owns the CS context of that LispKit context and creates it on first request. Hosts get it with `CSContext.shared(in:)`, and `cs-load` uses the same object. The CS context refers to its LispKit context with `unowned`, as LispKit's own environments and libraries do. It neither bootstraps the LispKit context nor requires it to be bootstrapped: as for Scheme code, bootstrapping is the host's job, and only `try`/`catch` of errors raised by primitives depends on it. Whether spreadsheet references are enabled is an option of each call that parses code (`CSOptions`): programs default to no references and cell formulas to references, so one CS context serves both. `cs-load` parses a file with the options of the code that calls it.
 - **Default environment.** CS code is evaluated in the interaction environment of the LispKit context unless the host passes another environment, so that CS and Scheme code share their definitions, and Scheme procedures that default to the interaction environment (`load`, `interaction-environment`, `macroexpand` and `compile` of `(lispkit debug)`) work as expected. On first use, only `(lispkit cs)` is imported into it. The translation of CS syntax refers only to the CS core environment, so CS code needs no other library; which procedures it can call by name, e.g. those of `(lispkit base)` or only those of `(scheme base)`, is the host's choice, as for Scheme code. `makeEnvironment` creates separate environments, e.g. one per document, with `(lispkit cs)` and the given libraries (by default `(lispkit base)` and `(lispkit date-time)`). The REPL tool imports `(lispkit base)` and `(lispkit date-time)`, or `(scheme base)` with `--r7rs`. Two LispKit fixes made this possible: function definitions generated by macros (as in `define-record-type`) referred to `lambda` in the environment of the code being compiled, and library files were evaluated in the interaction environment, where the declarations of a library leaked into it if `define-library` was not bound there.
 - **Tests.** Every mapping comment of Grammar.bnf has a golden test; the tour (without the table) evaluates end to end, and also line by line in the REPL; truncated and randomly mutated programs check that the parser terminates without crashing and reports errors at positions within the source.
+
+Milestone 4 of the roadmap (spreadsheet references and the host model, see the decision log) adds these points:
+
+- **Nested evaluation in Scheme.** A pending cell is evaluated by prelude code within the evaluation that reads it, not by the host calling back into LispKit from `cell(column:row:)`. A Swift procedure that calls LispKit's virtual machine again cannot catch the errors raised by primitives without corrupting the machine's stack, and `try`/`catch` in the nested formula would not see them; in Scheme, both work. `evaluate` therefore returns an error, and `eval` throws one, when they are called while LispKit is evaluating code (LispKit itself would stop with a precondition failure). A formula that calls `exit` fails with the error `formula … called exit`; an aborted evaluation fails with `abortion`.
+- **Formula outcomes.** Each formula runs within a `guard` that turns any raised object into its result, so evaluations end normally even when they fail; `cs-begin-formula!` and `cs-end-formula!` of `(lispkit cs native)` keep the stack of formulas in progress, which `CSContext` resets after each evaluation.
+- **Records.** `cell-id` and `cell-range` are records of `(lispkit cs runtime)`, registered as CS records without mutable fields, so `id.row = 1` is an error. The printer writes them as references, with the sheet name if the sheet is not the current sheet.
+- **Names.** Cell and range names are parsed and formatted natively (`CSReferenceName`), with the same rules as the scanner; `name->cell-range` normalizes the corners like `cell-range`.
 
 ## Open questions
 
