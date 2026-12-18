@@ -40,6 +40,14 @@
           ],
         }, {
           "kind": "group",
+          "path": "Runtime",
+          "children": [
+            { "path": "CSPrinter.swift", "target-membership": [ "LispKitCS/compile-sources" ] },
+            { "path": "CSNativeLibrary.swift", "target-membership": [ "LispKitCS/compile-sources" ] },
+            { "path": "CSRepl.swift", "target-membership": [ "LispKitCS/compile-sources" ] },
+          ],
+        }, {
+          "kind": "group",
           "path": "Resources",
           "children": [
             { "path": "cs.sld", "target-membership": [ "LispKitCS/resources" ] },
@@ -56,6 +64,13 @@
         { "path": "CSParserTests.swift", "target-membership": [ "LispKitCSTests/compile-sources" ] },
         { "path": "CSTranslatorTests.swift", "target-membership": [ "LispKitCSTests/compile-sources" ] },
         { "path": "CSEvalTests.swift", "target-membership": [ "LispKitCSTests/compile-sources" ] },
+        { "path": "CSPrinterTests.swift", "target-membership": [ "LispKitCSTests/compile-sources" ] },
+      ],
+    }, {
+      "kind": "group",
+      "path": "Sources/LispKitCSRepl",
+      "children": [
+        { "path": "main.swift", "target-membership": [ "LispKitCSRepl/compile-sources" ] },
       ],
     }, {
       "kind": "group",
@@ -72,7 +87,15 @@
           "target-membership": [
             "LispKitCS/frameworks",
             "LispKitCSTests/frameworks",
+            "LispKitCSRepl/frameworks",
+            { "build-phase": "LispKitCSRepl/copy/Copy Frameworks", "code-sign-on-copy": true, "header-preservation": "remove-on-copy" },
             { "build-phase": "LispKitCSTests/copy/Embed Frameworks", "code-sign-on-copy": true, "header-preservation": "remove-on-copy" },
+          ],
+        }, {
+          "path": "Carthage/Build/Mac/LispKitTools.framework",
+          "target-membership": [
+            "LispKitCSRepl/frameworks",
+            { "build-phase": "LispKitCSRepl/copy/Copy Frameworks", "code-sign-on-copy": true, "header-preservation": "remove-on-copy" },
           ],
         },
       ],
@@ -80,8 +103,9 @@
       "kind": "group",
       "name": "Products",
       "children": [
-        { "path": "<PRODUCTS>/LispKitCS.framework", "id": "CCCDEDE230CACDA60007F9D9", "type": "wrapper.framework", "index": false, "target-membership": [ "LispKitCSTests/frameworks" ] },
+        { "path": "<PRODUCTS>/LispKitCS.framework", "id": "CCCDEDE230CACDA60007F9D9", "type": "wrapper.framework", "index": false, "target-membership": [ "LispKitCSTests/frameworks", "LispKitCSRepl/frameworks" ] },
         { "path": "<PRODUCTS>/LispKitCSTests.xctest", "id": "CCCDEDED30CACDA60007F9D9", "type": "wrapper.cfbundle", "index": false },
+        { "path": "<PRODUCTS>/lispkit-cs", "id": "CCCDEE0230CACDA60007F9D9", "type": "compiled.mach-o.executable", "index": false },
       ],
     },
   ],
@@ -193,6 +217,44 @@
         "SWIFT_VERSION": "5.0",
         "TARGETED_DEVICE_FAMILY": "1,2,7",
         "XROS_DEPLOYMENT_TARGET": "27.2",
+      },
+    }, {
+      "name": "LispKitCSRepl",
+      "id": "CCCDEE0130CACDA60007F9D9",
+      "product": "Products/lispkit-cs",
+      "product-type": "tool",
+      "dependencies": [
+        "LispKitCS",
+      ],
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        {
+          "kind": "copy",
+          "name": "Copy Frameworks",
+          "bundle-base-path": "build-products-directory",
+        },
+      ],
+      "build-settings": {
+        "CODE_SIGN_STYLE": "Automatic",
+        "DEAD_CODE_STRIPPING": "YES",
+        "DEVELOPMENT_TEAM": "C72Z63N8M5",
+        "FRAMEWORK_SEARCH_PATHS": [
+          "$(inherited)",
+          "$(PROJECT_DIR)/Carthage/Build/Mac",
+        ],
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path",
+        ],
+        "MACOSX_DEPLOYMENT_TARGET": "14.6",
+        "PRODUCT_NAME": "lispkit-cs",
+        "SDKROOT": "macosx",
+        "SUPPORTED_PLATFORMS": "macosx",
+        "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+        "SWIFT_INCLUDE_PATHS": "$(inherited) $(PROJECT_DIR)/Carthage/Build/Mac/Modules",
+        "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
+        "SWIFT_VERSION": "5.0",
       },
     },
   ],

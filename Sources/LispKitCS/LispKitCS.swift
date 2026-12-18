@@ -51,7 +51,17 @@ public final class CSContext {
     self.context = context
     self.options = options
     self.core = try CSCoreEnvironment(context: context)
+    guard let native = try? context.libraries.lookup(CSNativeLibrary.self) else {
+      throw RuntimeError.custom("error", "cannot load library (lispkit cs native)", [])
+    }
+    self.printer = native.printer
+    self.printer.referencesEnabled = options.referencesEnabled
   }
+
+  /// The CS printer used by `cs-write`, `cs-display` and `cs-string`. It is shared by all
+  /// CS contexts of the LispKit context, and configured by the options of the CS context
+  /// created last.
+  public let printer: CSPrinter
 
   /// Creates a new environment for CS programs, importing `libraries`.
   public func makeEnvironment(importing libraries: [[String]] = CSContext.defaultLibraries)

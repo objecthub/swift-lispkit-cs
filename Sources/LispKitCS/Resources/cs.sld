@@ -4,9 +4,9 @@
 ;;; syntax for LispKit: equality and ordering, `&`, indexing, member access, the iteration
 ;;; protocol of `for` loops and comprehensions, CS records and datatype registrations.
 ;;;
-;;; The printer (F9), tables (F11) and spreadsheet references (F5, F12) are not implemented
-;;; yet. `cs-write`, `cs-display` and `cs-string` are provisional; the table and reference
-;;; procedures raise "not yet supported" errors.
+;;; The printer (F9) is implemented natively by `(lispkit cs native)`. Tables (F11) and
+;;; spreadsheet references (F5, F12) are not implemented yet; their procedures raise
+;;; "not yet supported" errors.
 ;;;
 ;;; Author: Matthias Zenger
 ;;; Copyright © 2026 Matthias Zenger. All rights reserved.
@@ -32,6 +32,8 @@
           cs-string
           cs-write
           cs-display
+          cs-write-string
+          cs-display-string
           multi-ref
           multi-set!
           member-ref
@@ -65,7 +67,8 @@
           (lispkit record)
           (lispkit gvector)
           (lispkit date-time)
-          (lispkit internal))
+          (lispkit internal)
+          (lispkit cs native))
 
   (begin
 
@@ -161,86 +164,16 @@
             (else
               (string-append (cs-string a) (cs-string b)))))
 
-    ;; Provisional printer (F9). It writes the common values in CS syntax; maps are not
-    ;; sorted yet, and datatype values, tables and cell identifiers are written in
-    ;; LispKit's form.
-
-    (define (cs-scheme-string x)
-      (let ((port (open-output-string)))
-        (write x port)
-        (get-output-string port)))
-
-    (define (cs-number-string x)
-      (cond ((nan? x) "nan")
-            ((infinite? x) (if (positive? x) "inf" "-inf"))
-            (else (number->string x))))
-
-    (define (cs-join strs)
-      (if (null? strs)
-          ""
-          (let loop ((res (car strs)) (strs (cdr strs)))
-            (if (null? strs)
-                res
-                (loop (string-append res ", " (car strs)) (cdr strs))))))
-
-    (define (cs-written x)
-      (cond ((eq? x #t) "true")
-            ((eq? x #f) "false")
-            ((void? x) "{}")
-            ((number? x) (cs-number-string x))
-            ((symbol? x) (string-append "'" (symbol->string x)))
-            ((null? x) "[]")
-            ((list? x) (string-append "[" (cs-join (map cs-written x)) "]"))
-            ((pair? x)
-              (string-append (if (and (pair? (car x)) (not (list? (car x))))
-                                 (string-append "(" (cs-written (car x)) ")")
-                                 (cs-written (car x)))
-                             " :: "
-                             (cs-written (cdr x))))
-            ((cs-vector? x)
-              (let loop ((i (- (cs-vector-length x) 1)) (acc '()))
-                (if (< i 0)
-                    (string-append "#[" (cs-join acc) "]")
-                    (loop (- i 1) (cons (cs-written (cs-vector-ref x i)) acc)))))
-            ((bytevector? x)
-              (let loop ((i (- (bytevector-length x) 1)) (acc '()))
-                (if (< i 0)
-                    (string-append "#u8[" (cs-join acc) "]")
-                    (loop (- i 1) (cons (number->string (bytevector-u8-ref x i)) acc)))))
-            ((hashtable? x)
-              (if (zero? (hashtable-size x))
-                  "[:]"
-                  (string-append
-                    "["
-                    (cs-join (map (lambda (e)
-                                    (string-append (if (symbol? (car e))
-                                                       (symbol->string (car e))
-                                                       (cs-written (car e)))
-                                                   ": "
-                                                   (cs-written (cdr e))))
-                                  (hashtable->alist x)))
-                    "]")))
-            ((cs-record? x)
-              (let* ((type (record-type x))
-                     (n (length (record-type-field-names type #t))))
-                (let loop ((i (- n 1)) (acc '()))
-                  (if (< i 0)
-                      (string-append (record-type-name type) "(" (cs-join acc) ")")
-                      (loop (- i 1) (cons (cs-written (record-ref x i)) acc))))))
-            (else (cs-scheme-string x))))
+    ;; Printer (F9): implemented natively by `(lispkit cs native)`
 
     (define (cs-string x)
-      (cond ((string? x) x)
-            ((char? x) (string x))
-            ((symbol? x) (symbol->string x))
-            ((void? x) "")
-            (else (cs-written x))))
+      (cs-display-string x))
 
     (define (cs-write x . port)
-      (write-string (cs-written x) (if (pair? port) (car port) (current-output-port))))
+      (write-string (cs-write-string x) (if (pair? port) (car port) (current-output-port))))
 
     (define (cs-display x . port)
-      (write-string (cs-string x) (if (pair? port) (car port) (current-output-port))))
+      (write-string (cs-display-string x) (if (pair? port) (car port) (current-output-port))))
 
     ;; Indexing (D9)
 
@@ -363,6 +296,8 @@
                 (if (eq? value cs-missing)
                     (error "$0 has no member $1" obj name)
                     value)))
+            ((cs-type-id obj)
+              (cs-datatype-member obj name))
             (else
               (error "$0 has no member $1" obj name))))
 
@@ -374,18 +309,40 @@
                     (error "cannot modify immutable field $0 of $1" name obj))))
             ((hashtable? obj)
               (hashtable-set! obj name value))
+            ((cs-variant-name obj)
+              (error "cannot set member $0 of $1: datatype values are immutable" name obj))
             (else
               (error "cannot set member $0 of $1" name obj)))
       (void))
 
     ;; Datatypes (F10)
 
-    ;; Maps datatypes defined in CS to a list of (constructor parameter ...) lists
+    ;; Maps the type ids of datatypes defined in CS to a list of
+    ;; (constructor parameter ...) lists
     (define cs-datatypes (make-eq-hashtable))
 
     (define (cs-register-datatype! type variants)
       (hashtable-set! cs-datatypes type variants)
       (void))
+
+    ;; Returns the argument of datatype value `obj` for parameter `name` of its variant
+    (define (cs-datatype-member obj name)
+      (let ((variants (hashtable-ref cs-datatypes (cs-type-id obj) #f)))
+        (if (not variants)
+            (error "$0 has no member $1" obj name)
+            (let loop ((variants variants))
+              (if (null? variants)
+                  (error "$0 has no member $1" obj name)
+                  (let ((args (deconstruct-datatype (caar variants) obj)))
+                    (if args
+                        (let find ((params (cdar variants)) (args args))
+                          (cond ((or (null? params) (null? args))
+                                  (error "variant $0 has no member $1" (cs-variant-name obj) name))
+                                ((eq? (car params) name)
+                                  (car args))
+                                (else
+                                  (find (cdr params) (cdr args)))))
+                        (loop (cdr variants)))))))))
 
     ;; Iteration protocol (F2, F7)
 

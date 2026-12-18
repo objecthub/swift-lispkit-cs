@@ -76,8 +76,12 @@ public final class CSCoreEnvironment {
     return Bundle(for: CSCoreEnvironment.self).url(forResource: "cs", withExtension: "sld")
   }
 
-  /// Registers the prelude library `(lispkit cs)` with the library manager of `context`.
+  /// Registers the prelude library `(lispkit cs)` and its native part `(lispkit cs native)`
+  /// with the library manager of `context`.
   public static func registerPrelude(in context: Context) throws {
+    if (try? context.libraries.lookup(CSNativeLibrary.self)) == nil {
+      try context.libraries.register(libraryType: CSNativeLibrary.self)
+    }
     let name = context.libraries.name("lispkit", "cs")
     // `lookup` throws if the library is neither registered nor found on disk; `try?`
     // flattens its optional result

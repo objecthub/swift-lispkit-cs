@@ -45,6 +45,40 @@ supports macOS. LispKit is integrated with [Carthage](https://github.com/Carthag
 `Carthage/Build` is not under version control, so steps 1 and 2 are needed after cloning
 the repository.
 
+## REPL
+
+The scheme `lispkit-cs` builds a command-line REPL on top of `LispKitTools`, the REPL
+framework of LispKit, so it has the same line editing, history and command-line flags as
+LispKit's own REPL. The tool is placed next to `LispKitCS.framework` and copies of
+`LispKit.framework` and `LispKitTools.framework` in Xcode's build products folder, so
+they can be moved together:
+
+```bash
+xcodebuild build -project LispKitCS.xcodeproj -scheme lispkit-cs -destination 'platform=macOS' -derivedDataPath build
+```
+
+```bash
+build/Build/Products/Debug/lispkit-cs
+```
+
+```
+cs> xs := [3, 1, 2]
+cs> [x * x for x in xs]
+[9, 1, 4]
+cs> f(n) := {
+...   n + 1
+... }
+cs> f(41)
+42
+```
+
+Results are printed in CS syntax; definitions print nothing. Input continues on the next
+line while it is incomplete, and an empty line ends it. Ctrl-D or `exit()` leaves the
+REPL. `lispkit-cs program.cs arg ...` runs a program, `-p prelude.cs` runs a CS file
+before the REPL starts, `-i "lispkit json"` imports a library, and `--references` enables
+spreadsheet references; `-h` lists all flags. Line editing needs a terminal whose `TERM`
+is set, and is not available in Xcode's console.
+
 ## Using LispKitCS in an app
 
 `LispKitCS.framework` links `LispKit.framework` but does not embed it. An app that uses

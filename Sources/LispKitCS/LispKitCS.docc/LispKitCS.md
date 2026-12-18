@@ -38,6 +38,10 @@ all diagnostics, and ``CSParseResult/isIncomplete`` tells a REPL that the input 
 middle of a construct. The `compile` and `eval` methods throw the first error as a LispKit
 `RuntimeError`.
 
+``CSRepl`` implements the logic of a CS read-eval-print loop on top of these: it collects
+lines until the input is complete, evaluates it and returns the result written by
+``CSPrinter``, which writes values in CS syntax (`[1, 2]`, `[a: 1]`, `Point(3, 4)`).
+
 Names introduced by the translation are qualified with the CS core environment
 (``CSCoreEnvironment``), so user definitions such as `list := 5` never change the meaning
 of CS syntax. The runtime support lives in the Scheme library `(lispkit cs)`, which is
@@ -50,6 +54,13 @@ shipped with this framework.
 - ``CSContext``
 - ``CSOptions``
 - ``CSCoreEnvironment``
+
+### Printing and REPL
+
+- ``CSPrinter``
+- ``CSRepl``
+- ``CSReplResult``
+- ``CSNativeLibrary``
 
 ### Parsing
 

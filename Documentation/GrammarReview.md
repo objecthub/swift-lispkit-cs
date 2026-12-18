@@ -1103,6 +1103,16 @@ The first implementation milestone (scanner, parser, translator and the core of 
 - **Spread arguments and elements** accept any iterable collection, not only lists (`cs-spread`).
 - **Record constructors** check the number of arguments themselves, so arity errors name the record.
 
+The second milestone (printer, REPL and datatype member access) adds these points:
+
+- **Native printer (F9).** The printer is written in Swift (`CSPrinter`) and reaches the prelude through the native library `(lispkit cs native)`. It asks the CS scanner whether a symbol is a plain identifier, so the printer and the parser always agree on when backquotes are needed. `CSContext.printer` exposes it to hosts; it is shared by all CS contexts of a LispKit context.
+- **Complex numbers.** LispKit's complex numbers are always inexact, so their parts are written without a trailing `.0`: `1 + 2i`, as in the F9 table. Parts that are infinite or NaN have no CS literal and fall back to `@(make-rectangular …)`.
+- **Values without CS syntax.** An empty symbol is written as `@(string->symbol "")`; boxes, mutable pairs, procedures and other objects use LispKit's form.
+- **Cycles.** LispKit lists are immutable, so only vectors, records and maps can be cyclic; the printer tracks those on the current path.
+- **Map keys.** Symbol keys are written as identifiers (`` [`in`: 1] ``); booleans, exact numbers, finite floats, characters and strings as literals; all other keys in parentheses.
+- **REPL.** `CSRepl` prints nothing for input that ends in a definition or an import; LispKit itself returns the defined name. An empty line ends incomplete input, which then reports its syntax error.
+- **Datatype members (F10).** `member-ref` finds the type's registry entry through the value's type tag; the error for a missing member names the variant.
+
 ## Open questions
 
 1. **`(lispkit datatype)`.** The three `match` bugs above are being fixed upstream in swift-lispkit (decided). CS does not depend on the fix.
