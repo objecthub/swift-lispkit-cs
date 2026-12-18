@@ -36,7 +36,10 @@ let result = try cs.eval(program: "fib(n) := ...\nfib(20)", in: env)
 Parsing never throws: ``CSContext/parse(program:)`` returns the syntax tree together with
 all diagnostics, and ``CSParseResult/isIncomplete`` tells a REPL that the input ended in the
 middle of a construct. The `compile` and `eval` methods throw the first error as a LispKit
-`RuntimeError`.
+`RuntimeError`; ``CSContext/printableDescription(of:)`` formats it with a call trace that
+leaves out the frames that only exist because of how CS code is evaluated. `CSContext`
+bootstraps the LispKit context unless the host has done so, since `try`/`catch` only
+catches errors raised by primitives in a bootstrapped context.
 
 ``CSRepl`` implements the logic of a CS read-eval-print loop on top of these: it collects
 lines until the input is complete, evaluates it and returns the result written by
@@ -44,8 +47,9 @@ lines until the input is complete, evaluates it and returns the result written b
 
 Names introduced by the translation are qualified with the CS core environment
 (``CSCoreEnvironment``), so user definitions such as `list := 5` never change the meaning
-of CS syntax. The runtime support lives in the Scheme library `(lispkit cs)`, which is
-shipped with this framework.
+of CS syntax. The runtime support lives in the Scheme library `(lispkit cs runtime)`, which
+is shipped with this framework; CS programs import its public part, `(lispkit cs)`, by
+default.
 
 ## Topics
 

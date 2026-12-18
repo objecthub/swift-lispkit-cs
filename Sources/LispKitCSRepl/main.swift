@@ -92,7 +92,8 @@ final class CSReplTool: LispKitRepl {
     if let path = self.prelude.value {
       if case .error(let err) = self.evaluate(file: path) {
         return self.printError("cannot evaluate prelude \(path): " +
-                               err.printableDescription(context: context))
+                               (self.cs?.printableDescription(of: err) ??
+                                err.printableDescription(context: context)))
       }
     }
     return true
@@ -152,16 +153,16 @@ final class CSReplTool: LispKitRepl {
     }
   }
 
-  /// Prints a result in CS syntax, and errors in LispKit's format.
+  /// Prints a result in CS syntax, and errors in LispKit's format with CS call traces.
   override func printResult(_ res: Expr) {
-    guard let context = self.context, let cs = self.cs else {
+    guard let cs = self.cs else {
       return super.printResult(res)
     }
     switch res {
       case .void:
         break
       case .error(let err):
-        self.terminal.print("\(err.printableDescription(context: context))\n")
+        self.terminal.print("\(cs.printableDescription(of: err))\n")
       default:
         self.terminal.print(cs.printer.write(res) + "\n")
     }

@@ -5,6 +5,7 @@
 //  Created by Matthias Zenger on 18/12/2026.
 //
 
+import Foundation
 import Testing
 import LispKit
 @testable import LispKitCS
@@ -127,6 +128,9 @@ import LispKit
   @Test func errors() throws {
     #expect(try run("try error(\"boom\") catch e => error-object-message(e)") == "\"boom\"")
     #expect(try run("try throw 42 catch e if string?(e) => 0 catch e => e + 1") == "43")
+    // Errors thrown by primitives are caught as well
+    #expect(try run("try 1 / 0 catch e => 0") == "0")
+    #expect(try run("try car(1) catch e => error-object?(e)") == "#t")
     #expect(try run("log := []\ntry log = 1 :: log finally log = 2 :: log\nlog") == "(2 1)")
     #expect(try run("r := try throw 1 catch x if x == 2 => 0 catch y => y + 1\nr") == "2")
     #expect(fails("throw 'oops"))
@@ -193,6 +197,10 @@ import LispKit
     #expect(try run("k := 7\nmatch 7 { case (k): \"k\" default: \"other\" }") == "\"k\"")
     #expect(try run("match 1.0 { case 1: \"exact\" default: \"other\" }") == "\"other\"")
     #expect(try run("match 5 { case [a]: a default: 0 }") == "0")
+    #expect(try run("match [] { case [xs...]: xs }") == "()")
+    #expect(try run("match 5 { case [xs...]: xs default: 0 }") == "0")
+    #expect(try run("match 1 :: 2 { case [a, r...]: r default: 0 }") == "0")
+    #expect(try run("match 1 :: 2 { case a :: r: r }") == "2")
     #expect(fails("match 3 { case 1: 0 }"))
   }
 
@@ -221,6 +229,104 @@ import LispKit
             "\"[1, \\\"a\\\", 'b, #[true], 1 :: 2]\"")
     _ = try run("cs-display(\"hi\")\ncs-write(\"hi\")")
     #expect(self.delegate.output == "hi\"hi\"")
+  }
+
+  /// CS programs see the public part of the prelude, but not the helpers that only code
+  /// generated from CS syntax uses.
+  @Test func userEnvironment() throws {
+    for name in ["cs-equal?", "cs-less?", "cs-append", "cs-write", "cs-display", "cs-string",
+                 "multi-ref", "member-ref", "make-iterator", "cs-register-datatype!", "inf",
+                 "nan"] {
+      #expect(try run("procedure?(`\(name)`) || number?(`\(name)`)") == "#t", "\(name)")
+    }
+    for name in ["cs-end?", "cs-car", "cs-cdr", "cs-check-step", "cs-in-bound?", "cs-spread",
+                 "cs-reverse-append", "cs-gvector-add-all!", "cs-record-constructor",
+                 "cs-register-record!", "cs-write-string", "cs-display-string",
+                 "cs-type-id", "cs-variant-name"] {
+      #expect(fails("`\(name)`"), "\(name)")
+    }
+    // The mappings still work, and users can define the names of helpers themselves
+    #expect(try run("`cs-end?` := 1\n[x for x in [1, 2] if x > `cs-end?`]") == "(2)")
+  }
+
+  /// An uncaught exception ends the evaluation of a program, also in a statement that is
+  /// not the last one, and also if the raised object is not an error object.
+  @Test func uncaughtExceptions() throws {
+    #expect(fails("z := 5; throw 3; z"))
+    #expect(fails("x := throw 42"))
+    #expect(fails("error(\"bad\"); 1"))
+    #expect(fails("1 / 0; 1"))
+    _ = try? run("cs-display(1); throw 2; cs-display(3)")
+    #expect(self.delegate.output == "1")
+    do {
+      _ = try run("throw ['a, 1]")
+      Issue.record("expected an error")
+    } catch let error as RuntimeError {
+      #expect(self.cs.printableDescription(of: error) == "[error] uncaught exception: (a 1)")
+    }
+    #expect(try run("try throw 1 catch e => e + 1") == "2")
+    #expect(try run("exit(7); throw 1") == "7")
+  }
+
+  /// Call traces omit the procedures that evaluate top-level expressions and the
+  /// procedures that `throw` leaves behind.
+  @Test func callTraces() throws {
+    _ = try run("f(x) := x / 0\ng(x) := f(x) + 1\nh() := { throw 'oops; 1 }\nk() := h() + 1")
+    func description(_ source: String) -> String {
+      do {
+        _ = try run(source)
+        return "no error"
+      } catch let error as RuntimeError {
+        // Procedure names include an id unless LispKit's simplified descriptions are on
+        return self.cs.printableDescription(of: error)
+                 .replacingOccurrences(of: "@[0-9]+", with: "", options: .regularExpression)
+      } catch {
+        return "\(error)"
+      }
+    }
+    #expect(description("g(1)") == "[eval error] division by zero\ncall trace: (/ …), (f 1), (g 1)")
+    #expect(description("1 + g(1)") ==
+            "[eval error] division by zero\ncall trace: (/ …), (f 1), (g 1)")
+    #expect(description("1 / 0") == "[eval error] division by zero\ncall trace: (/ …)")
+    #expect(description("k()") == "[error] uncaught exception: oops\ncall trace: (h), (k)")
+    #expect(description("throw 'oops") == "[error] uncaught exception: oops")
+    #expect(description("error(\"bad $0\", 3)") == "[error] bad 3")
+  }
+
+  /// The tour of GrammarReview.md, without its table literal (tables come later), after
+  /// definitions of the names it uses without defining them.
+  @Test func tourEvaluates() throws {
+    let tour = CSParserTests.tour.replacingOccurrences(
+      of: "people := #table[name, age: integer; \"Alice\", 34; \"Bob\", {}]", with: "")
+    #expect(tour != CSParserTests.tour)
+    _ = try run("""
+      import (srfi.1 only fold)
+      xs := [1, -2, 3]
+      ys := [1, 2]
+      names := ["Ann", "Bob"]
+      sum(zs) := fold((z, acc) => z + acc, 0, zs)
+      age(name) := 42
+      """ + "\n" + tour)
+    // The for loop at the top level of the tour displays its pairs
+    #expect(self.delegate.output == "(0 1)(2 4)(4 9)")
+    #expect(try run("norm(p) == sqrt(34)") == "#t")
+    #expect(try run("fib(20)") == "6765")
+    #expect(try run("squares") == "(1 4 9 16)")
+    #expect(try run("greet(\"Ann\")") == "\"Hello, Ann! You are 42.\"")
+    #expect(try run("report([1, -2, 3])") == "4/3")
+    #expect(try run("[q, r]") == "(3 2)")
+    #expect(try run("[v[0], v[1], v[2]]") == "(10 2 3)")
+    #expect(try run("odd-squares") == "(1 9)")
+    #expect(try run("pairs") == "((1 2) (-2 1) (-2 2) (3 1) (3 2))")
+    #expect(try run("index[\"Ann\"] + index[\"Bob\"]") == "6")
+    #expect(try run("total") == "14")
+    #expect(try run("[size(0), size(2), size(7)]") == "(\"none\" \"few\" \"many\")")
+    #expect(try run("[safe-div(1, 0), safe-div(6, 3)]") == "(0 2)")
+    #expect(try run("try check(-1) catch e => e") == "(negative -1)")
+    #expect(try run("check(5)") == "5")
+    #expect(try run("t := fold((x, t) => insert(t, x), Empty(), [5, 2, 8])\nt.element") == "5")
+    #expect(try run("sum-list([1, 2, 3])") == "6")
+    #expect(try run("[overdue?(due), overdue?(#date[2023-12-24])]") == "(#f #t)")
   }
 
   @Test func syntaxErrors() {

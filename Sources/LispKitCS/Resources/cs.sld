@@ -1,8 +1,11 @@
 ;;; LispKit CS Prelude
 ;;;
-;;; Library `(lispkit cs)` implements the runtime support for LispKit CS, the conventional
-;;; syntax for LispKit: equality and ordering, `&`, indexing, member access, the iteration
-;;; protocol of `for` loops and comprehensions, CS records and datatype registrations.
+;;; Library `(lispkit cs runtime)` implements the runtime support for LispKit CS, the
+;;; conventional syntax for LispKit: equality and ordering, `&`, indexing, member access, the
+;;; iteration protocol of `for` loops and comprehensions, CS records and datatype
+;;; registrations. Code generated from CS syntax refers to it through the CS core
+;;; environment. Library `(lispkit cs)` exports its public part, which CS programs import by
+;;; default; the helpers that only generated code uses are not part of it.
 ;;;
 ;;; The printer (F9) is implemented natively by `(lispkit cs native)`. Tables (F11) and
 ;;; spreadsheet references (F5, F12) are not implemented yet; their procedures raise
@@ -21,7 +24,7 @@
 ;;; KIND, either express or implied. See the License for the specific language governing
 ;;; permissions and limitations under the License.
 
-(define-library (lispkit cs)
+(define-library (lispkit cs runtime)
 
   (export cs-equal?
           cs-less?
@@ -449,4 +452,36 @@
     (define current-sheet (cs-unsupported 'current-sheet))
     (define cell-name (cs-unsupported 'cell-name))
   )
+)
+
+(define-library (lispkit cs)
+
+  (export cs-equal?
+          cs-less?
+          cs-less-equal?
+          cs-greater?
+          cs-greater-equal?
+          cs-append
+          cs-string
+          cs-write
+          cs-display
+          multi-ref
+          multi-set!
+          member-ref
+          member-set!
+          make-iterator
+          cs-register-datatype!
+          inf
+          nan
+          cs-table
+          table-ref
+          range->table
+          cell-ref
+          range-ref
+          cell-id
+          cell-range
+          current-sheet
+          cell-name)
+
+  (import (lispkit cs runtime))
 )

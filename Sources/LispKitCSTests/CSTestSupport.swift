@@ -111,21 +111,46 @@ func sexpr(_ expr: Expr, _ symbols: SymbolTable) -> String {
 /// A CS context for translation tests (no evaluation happens in it)
 let translationContext: CSContext = {
   let (context, delegate) = makeTestContext()
-  retainedDelegates.append(delegate)
+  retain(delegate)
   return try! CSContext(context: context)
 }()
 
-/// Delegates must outlive their contexts
-nonisolated(unsafe) var retainedDelegates: [TestDelegate] = []
+/// A CS context with spreadsheet references enabled, for translation tests
+let referenceTranslationContext: CSContext = {
+  let (context, delegate) = makeTestContext()
+  retain(delegate)
+  return try! CSContext(context: context, options: CSOptions(referencesEnabled: true))
+}()
+
+/// Delegates must outlive their contexts; suites run in parallel, so access is locked
+nonisolated(unsafe) private var retainedDelegates: [TestDelegate] = []
+private let retainedDelegatesLock = NSLock()
+
+/// Keeps `delegates` alive until the end of the test run.
+func retain(_ delegates: TestDelegate...) {
+  retainedDelegatesLock.withLock {
+    retainedDelegates.append(contentsOf: delegates)
+  }
+}
 
 /// Translates `source`; returns the s-expressions of the top-level items, one per line,
 /// or the diagnostics if there are errors.
-func translation(_ source: String) -> String {
-  let cs = translationContext
+func translation(_ source: String, references: Bool = false) -> String {
+  let cs = references ? referenceTranslationContext : translationContext
   let (exprs, diagnostics) = cs.translate(cs.parse(program: source))
   let errors = diagnostics.filter { $0.isError }
   if !errors.isEmpty {
     return "errors: " + errors.map { $0.message }.joined(separator: "; ")
   }
   return exprs.map { sexpr($0, cs.context.symbols) }.joined(separator: "\n")
+}
+
+/// Parses and translates `source`; returns the errors of both as strings
+/// `line:column: message`.
+func translationDiagnostics(_ source: String) -> [String] {
+  let cs = translationContext
+  let (_, diagnostics) = cs.translate(cs.parse(program: source))
+  return diagnostics.filter { $0.isError }.map {
+    "\($0.pos.line):\($0.pos.column): \($0.message)"
+  }
 }

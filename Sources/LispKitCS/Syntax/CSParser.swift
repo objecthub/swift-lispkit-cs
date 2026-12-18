@@ -263,12 +263,17 @@ public final class CSParser {
         if self.frames.count > depth {
           self.frames.removeLast(self.frames.count - depth)
         }
+        // A statement that fails at its first token skips that token before synchronizing;
+        // otherwise, a token that starts a line (e.g. a stray `case`) would be taken as the
+        // end of the statement and the rest of its line would be reported a second time.
+        if self.index == start && !isEnd(self.current) && self.current.kind != .eof {
+          self.advance()
+        }
         self.synchronize(open: open)
         statements.append(.expression(.error(token.pos)))
         if !isEnd(self.current) && self.current.kind != .eof &&
-           (self.index == start || (self.current.kind == .punct &&
-                                    CSParser.closers.contains(self.current.text))) {
-          // Make progress, e.g. on an unexpected closing bracket, which was already reported
+           self.current.kind == .punct && CSParser.closers.contains(self.current.text) {
+          // Make progress on an unexpected closing bracket, which was already reported
           self.advance()
         }
       }
@@ -563,6 +568,7 @@ public final class CSParser {
     try self.expectPunct("{")
     self.open(true)
     var variants: [CSVariant] = []
+    var variantNames: Set<String> = []
     while self.current.isPunct(";") {
       self.advance()
     }
@@ -580,6 +586,9 @@ public final class CSParser {
       if self.current.isIdent("where") {
         self.advance()
         invariant = try self.parseDisjunction()
+      }
+      if !variantNames.insert(vname.name).inserted {
+        self.error("variant `\(vname.name)` is defined twice", at: vname.pos)
       }
       variants.append(CSVariant(name: vname, params: params, invariant: invariant))
       self.constructors.insert(vname.name)
@@ -610,7 +619,18 @@ public final class CSParser {
                  at: pattern.pos)
       throw Abort()
     }
+    self.checkDistinct(pattern.variableNames) { "pattern variable `\($0)` occurs twice" }
     return .pattern(name, params, pattern, pos)
+  }
+
+  /// Reports every repeated occurrence of a name in `names`, ignoring the wildcard `_`.
+  private func checkDistinct(_ names: [CSName], _ message: (String) -> String) {
+    var seen: Set<String> = []
+    for name in names where name.name != "_" {
+      if !seen.insert(name.name).inserted {
+        self.error(message(name.name), at: name.pos)
+      }
+    }
   }
 
   /// Parses `Identifiers?` up to the closing bracket `end` (not consumed).
@@ -797,6 +817,15 @@ public final class CSParser {
       self.advance()
       clauses.append(try self.parseForClause())
     }
+    self.checkDistinct(clauses.flatMap { clause -> [CSName] in
+      switch clause {
+        case .collection(.single(let name), _, _), .numeric(let name, _, _, _, _, _),
+             .step(let name, _, _, _):
+          return [name]
+        case .collection(.pair(let first, let second), _, _):
+          return [first, second]
+      }
+    }) { "loop variable `\($0)` occurs twice" }
     var header = CSForHeader(clauses: clauses, test: nil, filter: nil, pos: pos)
     if self.current.isKeyword("while") {
       self.advance()
@@ -1555,6 +1584,9 @@ public final class CSParser {
         }
         try self.expectPunct(":")
         return (patterns, guardExpr)
+      }
+      for pattern in patterns {
+        self.checkDistinct(pattern.variableNames) { "pattern variable `\($0)` occurs twice" }
       }
       if patterns.count > 1 {
         let vars = Set(patterns[0].variables)

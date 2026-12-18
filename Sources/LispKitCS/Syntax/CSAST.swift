@@ -247,17 +247,23 @@ public indirect enum CSPattern {
 
   /// The variables bound by this pattern (without `_`).
   public var variables: [String] {
+    return self.variableNames.map { $0.name }
+  }
+
+  /// The occurrences of the variables bound by this pattern (without `_`), in order.
+  public var variableNames: [CSName] {
     switch self {
       case .variable(let n):
-        return n.name == "_" ? [] : [n.name]
+        return n.name == "_" ? [] : [n]
       case .literal(_, _), .quoted(_, _), .value(_, _):
         return []
       case .list(let ps, let rest, _):
-        return ps.flatMap { $0.variables } + (rest.map { $0.name == "_" ? [] : [$0.name] } ?? [])
+        return ps.flatMap { $0.variableNames } +
+               (rest.map { $0.name == "_" ? [] : [$0] } ?? [])
       case .cons(let ps, _), .variant(_, let ps, _):
-        return ps.flatMap { $0.variables }
+        return ps.flatMap { $0.variableNames }
       case .binding(let p, let n, _):
-        return p.variables + [n.name]
+        return p.variableNames + [n]
     }
   }
 }

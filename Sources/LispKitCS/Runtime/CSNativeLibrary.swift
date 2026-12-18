@@ -10,8 +10,8 @@ import LispKit
 
 ///
 /// The native part of the CS prelude, library `(lispkit cs native)`. It provides the CS
-/// printer [F9] and access to datatype values [F10] to `(lispkit cs)`, which re-exports
-/// what is meant for users.
+/// printer [F9] and access to datatype values [F10] to `(lispkit cs runtime)`; library
+/// `(lispkit cs)` exports what is meant for users.
 ///
 public final class CSNativeLibrary: NativeLibrary {
 

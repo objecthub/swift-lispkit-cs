@@ -170,4 +170,193 @@ import LispKit
     // User definitions of names that the mapping uses are plain symbols
     #expect(translation("list := 5\n[1, 2]") == "(define list 5)\n(list 1 2)")
   }
+
+  /// Import modifiers, value groups and records with a parent
+  @Test func moreImportsAndDefinitions() {
+    #expect(translation("import (a.b except x, y)") == "(import (except (a b) x y))")
+    #expect(translation("(1, f(x))") == "(values 1 (f x))")
+    #expect(translation("record P3(z) extends <Point>") ==
+            "(begin (define-record-type (<P3> <Point>) %make-P3 P3? (z %P3-z)) " +
+            "(define P3 (cs-record-constructor <P3> %make-P3 (quote P3))) (define " +
+            "%registration (cs-register-record! <P3> (quote ()))))")
+  }
+
+  /// Unicode and alternative operator spellings, and comparison chains
+  @Test func operatorSpellings() {
+    #expect(translation("a ≠ b") == "(not (cs-equal? a b))")
+    #expect(translation("a ≤ b") == "(cs-less-equal? a b)")
+    #expect(translation("a ≥ b") == "(cs-greater-equal? a b)")
+    #expect(translation("a > b") == "(cs-greater? a b)")
+    #expect(translation("a >= b") == "(cs-greater-equal? a b)")
+    #expect(translation("a ∨ b") == "(or a b)")
+    #expect(translation("a ∧ b") == "(and a b)")
+    #expect(translation("¬a") == "(not a)")
+    #expect(translation("a − b") == "(- a b)")
+    #expect(translation("−a") == "(- a)")
+    #expect(translation("a × b") == "(* a b)")
+    #expect(translation("a ÷ b") == "(/ a b)")
+    #expect(translation("a ** b") == "(expt a b)")
+    #expect(translation("+a") == "(+ a)")
+    #expect(translation("a / b") == "(/ a b)")
+    #expect(translation("a < b > c") ==
+            "(let ((%t b)) (and (cs-less? a %t) (cs-greater? %t c)))")
+    #expect(translation("a <= b <= c") == "(cs-less-equal? a b c)")
+  }
+
+  /// try with catch and finally, and switch without default
+  @Test func moreControl() {
+    #expect(translation("try f() catch e => g(e) finally h()") ==
+            "(dynamic-wind (lambda () #f) (lambda () (guard (e (#t (g e))) (f))) " +
+            "(lambda () (h)))")
+    #expect(translation("switch x { case 1: a }") ==
+            "(let ((%subject x)) (if (cs-equal? %subject 1) a (void)))")
+  }
+
+  /// Numeric bounds, end tests, filters and parallel clauses
+  @Test func forClauses() {
+    #expect(translation("for i from 0 below n by 2 do f(i)") ==
+            "(let* ((%step (cs-check-step 2)) (%bound n)) (let %loop ((%i 0)) (if " +
+            "(not (cs-in-bound? %i %bound %step (quote below))) (void) (let* ((i " +
+            "%i)) (begin (f i) (%loop (+ %i %step)))))))")
+    #expect(translation("for i from 10 above 0 by -1 do f(i)") ==
+            "(let* ((%step (cs-check-step -1)) (%bound 0)) (let %loop ((%i 10)) " +
+            "(if (not (cs-in-bound? %i %bound %step (quote above))) (void) (let* " +
+            "((i %i)) (begin (f i) (%loop (+ %i %step)))))))")
+    #expect(translation("for i from 0 do f(i)") ==
+            "(let* ((%step (cs-check-step 1))) (let %loop ((%i 0)) (let* ((i %i)) " +
+            "(begin (f i) (%loop (+ %i %step))))))")
+    #expect(translation("for x in xs while x > 0 do f(x)") ==
+            "(let* ((%iterator (make-iterator xs))) (let %loop () (let* ((%value " +
+            "(%iterator))) (if (cs-end? %value) (void) (let* ((x %value)) (if " +
+            "(cs-greater? x 0) (begin (f x) (%loop)) (void)))))))")
+    #expect(translation("for x in xs until x > 0 do f(x)") ==
+            "(let* ((%iterator (make-iterator xs))) (let %loop () (let* ((%value " +
+            "(%iterator))) (if (cs-end? %value) (void) (let* ((x %value)) (if (not " +
+            "(cs-greater? x 0)) (begin (f x) (%loop)) (void)))))))")
+    #expect(translation("for x in xs if odd?(x) do f(x)") ==
+            "(let* ((%iterator (make-iterator xs))) (let %loop () (let* ((%value " +
+            "(%iterator))) (if (cs-end? %value) (void) (let* ((x %value)) (begin " +
+            "(if (odd? x) (f x)) (%loop)))))))")
+    #expect(translation("for i from 0, x in xs do f(i, x)") ==
+            "(let* ((%step (cs-check-step 1)) (%iterator (make-iterator xs))) (let " +
+            "%loop ((%i 0)) (let* ((%value (%iterator))) (if (cs-end? %value) " +
+            "(void) (let* ((i %i) (x %value)) (begin (f i x) (%loop (+ %i " +
+            "%step))))))))")
+  }
+
+  /// Vector, bytevector and map comprehensions, nested headers and spreads
+  @Test func comprehensions() {
+    #expect(translation("#[f(x) for x in xs]") ==
+            "(let ((%acc (gvector))) (let* ((%iterator (make-iterator xs))) (let " +
+            "%loop () (let* ((%value (%iterator))) (if (cs-end? %value) (void) " +
+            "(let* ((x %value)) (begin (gvector-add! %acc (f x)) (%loop))))))) " +
+            "%acc)")
+    #expect(translation("#u8[b for b in bs while b != 0]") ==
+            "(let ((%acc (quote ()))) (let* ((%iterator (make-iterator bs))) (let " +
+            "%loop () (let* ((%value (%iterator))) (if (cs-end? %value) (void) " +
+            "(let* ((b %value)) (if (not (cs-equal? b 0)) (begin (set! %acc (cons " +
+            "b %acc)) (%loop)) (void))))))) (apply bytevector (reverse %acc)))")
+    #expect(translation("[(k): v for (k, v) in m if v > 0]") ==
+            "(let ((%acc (make-equal-hashtable))) (let* ((%iterator (make-iterator " +
+            "m))) (let %loop () (let* ((%value (%iterator))) (if (cs-end? %value) " +
+            "(void) (let* ((k (cs-car %value)) (v (cs-cdr %value))) (begin (if " +
+            "(cs-greater? v 0) (hashtable-set! %acc k v)) (%loop))))))) %acc)")
+    #expect(translation("[[x, y] for x in xs for y in ys]") ==
+            "(let ((%acc (quote ()))) (let* ((%iterator (make-iterator xs))) (let " +
+            "%loop () (let* ((%value (%iterator))) (if (cs-end? %value) (void) " +
+            "(let* ((x %value)) (begin (let* ((%iterator (make-iterator ys))) (let " +
+            "%loop () (let* ((%value (%iterator))) (if (cs-end? %value) (void) " +
+            "(let* ((y %value)) (begin (set! %acc (cons (list x y) %acc)) " +
+            "(%loop))))))) (%loop))))))) (reverse %acc))")
+    #expect(translation("[xs... for xs in xss]") ==
+            "(let ((%acc (quote ()))) (let* ((%iterator (make-iterator xss))) (let " +
+            "%loop () (let* ((%value (%iterator))) (if (cs-end? %value) (void) " +
+            "(let* ((xs %value)) (begin (set! %acc (cs-reverse-append xs %acc)) " +
+            "(%loop))))))) (reverse %acc))")
+  }
+
+  /// Cons, rest, empty, quoted, literal, value, alternative, guarded, wildcard and `as` patterns
+  @Test func patterns() {
+    #expect(translation("match x { case h :: t: t }") ==
+            "(let ((%subject x)) (let ((%next (lambda () (error \"no matching case " +
+            "for $0\" %subject)))) (if (pair? %subject) (let ((%head (car " +
+            "%subject)) (%rest (cdr %subject))) (let ((h %head)) (let ((t %rest)) " +
+            "t))) (%next))))")
+    #expect(translation("match x { case [a, rest...]: rest }") ==
+            "(let ((%subject x)) (let ((%next (lambda () (error \"no matching case " +
+            "for $0\" %subject)))) (if (pair? %subject) (let ((%head (car " +
+            "%subject)) (%rest (cdr %subject))) (let ((a %head)) (if (or (pair? " +
+            "%rest) (null? %rest)) (let ((rest %rest)) rest) (%next)))) (%next))))")
+    #expect(translation("match x { case [xs...]: xs }") ==
+            "(let ((%subject x)) (let ((%next (lambda () (error \"no matching case " +
+            "for $0\" %subject)))) (if (or (pair? %subject) (null? %subject)) (let " +
+            "((xs %subject)) xs) (%next))))")
+    #expect(translation("match x { case []: 0 }") ==
+            "(let ((%subject x)) (let ((%next (lambda () (error \"no matching case " +
+            "for $0\" %subject)))) (if (null? %subject) 0 (%next))))")
+    #expect(translation("match x { case 'a: 1 case '(a b): 2 }") ==
+            "(let ((%subject x)) (let ((%next (lambda () (let ((%next (lambda () " +
+            "(error \"no matching case for $0\" %subject)))) (if (equal? %subject " +
+            "(quote (a b))) 2 (%next)))))) (if (equal? %subject (quote a)) 1 " +
+            "(%next))))")
+    #expect(translation("match x { case -1: 0 }") ==
+            "(let ((%subject x)) (let ((%next (lambda () (error \"no matching case " +
+            "for $0\" %subject)))) (if (equal? %subject -1) 0 (%next))))")
+    #expect(translation("match x { case (k): 0 }") ==
+            "(let ((%subject x)) (let ((%next (lambda () (error \"no matching case " +
+            "for $0\" %subject)))) (if (equal? %subject k) 0 (%next))))")
+    #expect(translation("match x { case 1, 2: 0 }") ==
+            "(let ((%subject x)) (let ((%next (lambda () (error \"no matching case " +
+            "for $0\" %subject)))) (let ((%body (lambda () 0))) (let ((%alternative " +
+            "(lambda () (let ((%alternative (lambda () (%next)))) (if (equal? " +
+            "%subject 2) (%body) (%alternative)))))) (if (equal? %subject 1) " +
+            "(%body) (%alternative))))))")
+    #expect(translation("match x { case n if n > 0: n }") ==
+            "(let ((%subject x)) (let ((%next (lambda () (error \"no matching case " +
+            "for $0\" %subject)))) (let ((n %subject)) (if (cs-greater? n 0) n " +
+            "(%next)))))")
+    #expect(translation("match x { case _: 0 }") ==
+            "(let ((%subject x)) (let ((%next (lambda () (error \"no matching case " +
+            "for $0\" %subject)))) 0))")
+    #expect(translation("match x { case [a] as l: l }") ==
+            "(let ((%subject x)) (let ((%next (lambda () (error \"no matching case " +
+            "for $0\" %subject)))) (let ((l %subject)) (if (pair? %subject) (let " +
+            "((%head (car %subject)) (%rest (cdr %subject))) (let ((a %head)) (if " +
+            "(null? %rest) l (%next)))) (%next)))))")
+  }
+
+  /// Dates with seconds and zones, tables and postfix chains
+  @Test func moreLiterals() {
+    #expect(translation("#date[2024-01-15T10:30:05.25Z]") ==
+            "(date-time \"UTC\" 2024 1 15 10 30 5 250000000)")
+    #expect(translation("#date[2024-01-15T10:30 CET]") == "(date-time \"CET\" 2024 1 15 10 30)")
+    #expect(translation("#table[name, age: integer; \"Alice\", 34; \"Bob\", {}]") ==
+            "(cs-table (quote (\"name\" \"age\")) (list (list \"Alice\" 34) (list \"Bob\" " +
+            "(void))) (quote ((\"age\" . integer))))")
+    #expect(translation("#table[x, square; [i, i * i] for i from 1 to 10]") ==
+            "(cs-table (quote (\"x\" \"square\")) (let ((%acc (quote ()))) (let* " +
+            "((%step (cs-check-step 1)) (%bound 10)) (let %loop ((%i 1)) (if (not " +
+            "(cs-in-bound? %i %bound %step (quote to))) (void) (let* ((i %i)) " +
+            "(begin (set! %acc (cons (list i (* i i)) %acc)) (%loop (+ %i " +
+            "%step))))))) (reverse %acc)) (quote ()))")
+    #expect(translation("s.x.y = 1") == "(member-set! (member-ref s (quote x)) (quote y) 1)")
+    #expect(translation("f(a)(b)[c].d") == "(member-ref (multi-ref ((f a) b) c) (quote d))")
+  }
+
+  /// Spreadsheet references, with references enabled
+  @Test func references() {
+    #expect(translation("A1", references: true) == "(cell-ref #f 0 0 #f #f)")
+    #expect(translation("$B$3", references: true) == "(cell-ref #f 1 2 #t #t)")
+    #expect(translation("A1:C9", references: true) == "(range-ref #f 0 0 2 8 #f #f #f #f)")
+    #expect(translation("B*", references: true) == "(range-ref #f 1 #f 1 #f #f #f #f #f)")
+    #expect(translation("B*:D*", references: true) == "(range-ref #f 1 #f 3 #f #f #f #f #f)")
+    #expect(translation("*3", references: true) == "(range-ref #f #f 2 #f 2 #f #f #f #f)")
+    #expect(translation("Data.A1", references: true) == "(cell-ref Data 0 0 #f #f)")
+    #expect(translation("Self.A1", references: true) == "(cell-ref #f 0 0 #f #f)")
+    #expect(translation("Self", references: true) == "(current-sheet)")
+    #expect(translation("Data.Sales", references: true) == "(member-ref Data (quote Sales))")
+    #expect(translation("sum(A1:A3)", references: true) ==
+            "(sum (range-ref #f 0 0 0 2 #f #f #f #f))")
+    #expect(translation("`A1` := 1", references: true) == "(define A1 1)")
+  }
 }

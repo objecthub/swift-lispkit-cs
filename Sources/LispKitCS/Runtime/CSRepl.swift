@@ -71,7 +71,7 @@ public final class CSRepl {
     let errors = diagnostics.filter { $0.isError }
     guard errors.isEmpty else {
       return .error(errors.map {
-        $0.runtimeError(sourceId: self.sourceId).printableDescription(context: self.cs.context)
+        self.cs.printableDescription(of: $0.runtimeError(sourceId: self.sourceId))
       }.joined(separator: "\n"))
     }
     do {
@@ -88,9 +88,9 @@ public final class CSRepl {
       }
       return .value(self.cs.printer.write(result))
     } catch let error as RuntimeError {
-      return .error(error.printableDescription(context: self.cs.context))
+      return .error(self.cs.printableDescription(of: error))
     } catch {
-      return .error(RuntimeError.os(error).printableDescription(context: self.cs.context))
+      return .error(self.cs.printableDescription(of: RuntimeError.os(error)))
     }
   }
 

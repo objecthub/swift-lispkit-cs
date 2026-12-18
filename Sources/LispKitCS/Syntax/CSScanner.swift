@@ -850,6 +850,10 @@ public final class CSScanner {
       guard !zone.isEmpty else {
         return fail("missing time zone in date literal")
       }
+      // The same lookup as LispKit's `date-time` for a time zone given as a string
+      guard TimeZone(identifier: zone) != nil || TimeZone(abbreviation: zone) != nil else {
+        return fail("unknown time zone `\(zone)` in date literal")
+      }
       date.zone = zone
     }
     guard self.expect("]") else {

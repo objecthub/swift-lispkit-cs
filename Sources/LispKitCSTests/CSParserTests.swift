@@ -41,7 +41,7 @@ import LispKit
     v[0] = 10
     odd-squares := [x * x for x in xs if odd?(x)]
     pairs := [[x, y] for x in xs for y in ys if x != y]
-    index := [(name): length(name) for name in names]
+    index := [(name): string-length(name) for name in names]
     total := sum(x * x for x in xs)
 
     // Switch and error handling
@@ -210,5 +210,37 @@ import LispKit
     let parser = CSParser(source: "f(1, 2))", symbols: testSymbols)
     let result = parser.parseProgram()
     #expect(result.hasErrors && !result.isIncomplete)
+  }
+
+  /// Semantic errors are reported once, at the offending occurrence.
+  @Test func semanticErrors() {
+    let cases: [(String, String)] = [
+      ("x := { y := 1; y := 2; y }", "1:16: `y` is defined twice in the same body"),
+      ("z := let a := 1, a := 2 in a", "1:18: `a` is defined twice in the same body"),
+      ("f() := { import srfi.1; 1 }", "1:10: `import` is only allowed at the top level"),
+      ("g := (a, b, a) => a", "1:13: parameter `a` occurs twice"),
+      ("(a, a) := values(1, 2)", "1:5: variable `a` occurs twice"),
+      ("record R(a, b, a)", "1:16: field `a` occurs twice"),
+      ("datatype U { case A(x, x) }", "1:24: `x` occurs twice"),
+      ("datatype T { case A(); case A(x) }", "1:29: variant `A` is defined twice"),
+      ("match v { case [x, y, x]: x }", "1:23: pattern variable `x` occurs twice"),
+      ("match v { case B(x) :: x: 0 }", "1:24: pattern variable `x` occurs twice"),
+      ("match v { case [x] as x: 0 }", "1:23: pattern variable `x` occurs twice"),
+      ("match v { case [_, _]: 0 }", ""),
+      ("pattern P(x) := B(x, x)", "1:22: pattern variable `x` occurs twice"),
+      ("for (k, k) in m do 1", "1:9: loop variable `k` occurs twice"),
+      ("for i from 0, i in xs do 1", "1:15: loop variable `i` occurs twice"),
+      ("[1 for i in xs, j = 0 then j, i from 1]", "1:31: loop variable `i` occurs twice"),
+      ("[[x, y] for x in xs for x in ys]", ""),
+      ("d := #date[2024-02-30]", "1:6: invalid day 30 in date literal"),
+      ("d := #date[2024-01-15 Nowhere/City]",
+       "1:6: unknown time zone `Nowhere/City` in date literal"),
+      ("d := #date[2024-01-15T10:00 CET]", ""),
+      ("1 = 2", "1:1: invalid assignment target"),
+    ]
+    for (source, expected) in cases {
+      let diagnostics = translationDiagnostics(source)
+      #expect(diagnostics == (expected.isEmpty ? [] : [expected]), "\(source)")
+    }
   }
 }

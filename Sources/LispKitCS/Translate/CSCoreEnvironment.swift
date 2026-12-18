@@ -27,7 +27,7 @@ public final class CSCoreEnvironment {
     ["lispkit", "datatype"],
     ["lispkit", "internal"],
     ["lispkit", "date-time"],
-    ["lispkit", "cs"]
+    ["lispkit", "cs", "runtime"]
   ]
 
   public let context: Context
@@ -76,8 +76,9 @@ public final class CSCoreEnvironment {
     return Bundle(for: CSCoreEnvironment.self).url(forResource: "cs", withExtension: "sld")
   }
 
-  /// Registers the prelude library `(lispkit cs)` and its native part `(lispkit cs native)`
-  /// with the library manager of `context`.
+  /// Registers the prelude libraries `(lispkit cs runtime)` and `(lispkit cs)`, which are
+  /// defined in `cs.sld`, and the native part `(lispkit cs native)` with the library manager
+  /// of `context`.
   public static func registerPrelude(in context: Context) throws {
     if (try? context.libraries.lookup(CSNativeLibrary.self)) == nil {
       try context.libraries.register(libraryType: CSNativeLibrary.self)
@@ -93,12 +94,14 @@ public final class CSCoreEnvironment {
     }
     let source = try String(contentsOf: url, encoding: .utf8)
     let parser = Parser(symbols: context.symbols, input: TextInput(string: source))
-    let library = try parser.parse().datum
-    guard case .pair(_, .pair(let libName, let declarations)) = library else {
-      throw RuntimeError.custom("error", "malformed CS prelude library", [])
+    while !parser.finished {
+      let library = try parser.parse().datum
+      guard case .pair(_, .pair(let libName, let declarations)) = library else {
+        throw RuntimeError.custom("error", "malformed CS prelude library", [])
+      }
+      try context.libraries.register(name: libName,
+                                     declarations: declarations,
+                                     origin: url.path)
     }
-    try context.libraries.register(name: libName,
-                                   declarations: declarations,
-                                   origin: url.path)
   }
 }

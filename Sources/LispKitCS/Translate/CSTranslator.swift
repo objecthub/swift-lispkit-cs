@@ -237,8 +237,9 @@ public final class CSTranslator {
           result.append(self.translate(expr))
           afterExpression = true
           endsWithDefinition = false
-        case .importDecl(_, let pos):
-          self.error("`import` is only allowed at the top level", at: pos)
+        case .importDecl(_, _):
+          // Already reported by the parser: `import` is only allowed at the top level
+          break
       }
     }
     if result.isEmpty || endsWithDefinition {
@@ -759,14 +760,14 @@ public final class CSTranslator {
       case .value(let expr, _):
         return self.call("if", self.call("equal?", value, self.translate(expr)), success, fail)
       case .list(let patterns, let rest, _):
-        return self.match(sequence: patterns[...], tail: rest.map { .variable($0) }, value,
-                          success: success, fail: fail)
+        return self.match(sequence: patterns[...], tail: rest.map { .variable($0) },
+                          listTail: true, value, success: success, fail: fail)
       case .cons(let patterns, _):
         let elems = patterns.dropLast()
         switch patterns.last! {
           case .list(let tail, let rest, _):
             return self.match(sequence: elems + tail, tail: rest.map { .variable($0) },
-                              value, success: success, fail: fail)
+                              listTail: true, value, success: success, fail: fail)
           case let last:
             return self.match(sequence: elems, tail: last, value, success: success, fail: fail)
         }
@@ -787,15 +788,27 @@ public final class CSTranslator {
   }
 
   /// Matches a list against a sequence of element patterns followed by an optional tail
-  /// pattern; without a tail pattern, the list must end after the elements.
+  /// pattern; without a tail pattern, the list must end after the elements. If `listTail`
+  /// is true, the tail is the rest variable of a list pattern (`[x, rest...]`), which only
+  /// matches a pair or the empty list. This check takes constant time, so that recursion
+  /// over a list with such a pattern stays linear; it does not detect an improper list
+  /// whose end is further away.
   private func match(sequence patterns: ArraySlice<CSPattern>,
                      tail: CSPattern?,
+                     listTail: Bool = false,
                      _ value: Expr,
                      success: Expr,
                      fail: Expr) -> Expr {
     guard let first = patterns.first else {
       if let tail = tail {
-        return self.match(tail, value, success: success, fail: fail)
+        let matched = self.match(tail, value, success: success, fail: fail)
+        guard listTail else {
+          return matched
+        }
+        return self.call("if",
+                         self.call("or", self.call("pair?", value), self.call("null?", value)),
+                         matched,
+                         fail)
       }
       return self.call("if", self.call("null?", value), success, fail)
     }
@@ -806,7 +819,8 @@ public final class CSTranslator {
                                                  self.list([rest, self.call("cdr", value)])]),
                                self.match(first, head,
                                           success: self.match(sequence: patterns.dropFirst(),
-                                                              tail: tail, rest,
+                                                              tail: tail,
+                                                              listTail: listTail, rest,
                                                               success: success, fail: fail),
                                           fail: fail)),
                      fail)

@@ -197,7 +197,7 @@ v := #[1, 2, 3]
 v[0] = 10
 odd-squares := [x * x for x in xs if odd?(x)]
 pairs := [[x, y] for x in xs for y in ys if x != y]
-index := [(name): length(name) for name in names]
+index := [(name): string-length(name) for name in names]
 total := sum(x * x for x in xs)
 
 // Switch and error handling
@@ -1087,6 +1087,8 @@ Corner cases:
 
 Everything else used by the mappings comes from existing LispKit libraries.
 
+The prelude consists of two libraries in `cs.sld`. `(lispkit cs runtime)` contains everything, including the helpers that only code generated from CS syntax uses (`cs-end?`, `cs-car`, `cs-spread`, `cs-record-constructor` and others); the CS core environment imports it. `(lispkit cs)` exports the names of the table above, and CS programs import it by default. Generated code refers to the helpers through the core environment, so a program can define a name such as `` `cs-end?` `` without affecting CS syntax.
+
 ---
 
 ## Implementation notes
@@ -1099,7 +1101,7 @@ The first implementation milestone (scanner, parser, translator and the core of 
   - A list pattern applied to a shorter list raises a type error (`car` of `()`) instead of failing to match.
   - A list pattern applied to a value that is not a list raises a type error instead of failing to match.
 - **Library names (D14).** Keywords are valid parts of library names, as in `import lispkit.datatype` or `import lispkit.record`; Grammar.bnf is updated. A keyword cannot be imported by name; `` (lispkit.match only `match`) `` uses a verbatim identifier.
-- **Uncaught raises.** LispKit returns an object that is raised but not caught, and is not an error object, as the result of the evaluation. `CSContext` wraps top-level expressions so that such a raise becomes an error.
+- **Uncaught raises.** LispKit returns an object that is raised but not caught, and is not an error object, as the result of the evaluation. `CSContext` wraps top-level expressions so that such a raise becomes an error. (Replaced in the third milestone, see below.)
 - **Spread arguments and elements** accept any iterable collection, not only lists (`cs-spread`).
 - **Record constructors** check the number of arguments themselves, so arity errors name the record.
 
@@ -1112,6 +1114,17 @@ The second milestone (printer, REPL and datatype member access) adds these point
 - **Map keys.** Symbol keys are written as identifiers (`` [`in`: 1] ``); booleans, exact numbers, finite floats, characters and strings as literals; all other keys in parentheses.
 - **REPL.** `CSRepl` prints nothing for input that ends in a definition or an import; LispKit itself returns the defined name. An empty line ends incomplete input, which then reports its syntax error.
 - **Datatype members (F10).** `member-ref` finds the type's registry entry through the value's type tag; the error for a missing member names the variant.
+
+The third milestone (hardening of the core language) adds these points:
+
+- **Uncaught raises.** LispKit continues with the next top-level expression when an object that no handler catches was raised with `raise` or `error`, so `z := 5; throw 3; z` returned 5. `CSContext` now evaluates the top-level expressions itself and stops at the first uncaught exception; a raised object that is not an error object becomes the error `uncaught exception: obj`. This replaces the wrapper of the first milestone.
+- **Call traces.** `CSContext.printableDescription(of:)` formats errors without the frames of the procedures that evaluate top-level expressions and without the frames that `raise` leaves behind for `throw`: `g(1)` reports `(/ …), (f 1), (g 1)`. The REPL uses it.
+- **Bootstrapping.** `try`/`catch` only catches errors raised by primitives (`1 / 0`) once the LispKit context is bootstrapped. `CSContext` bootstraps the context unless the host has done so.
+- **User environment.** CS programs import `(lispkit cs)`, the public part of the prelude, instead of all of it (see the prelude section).
+- **Rest patterns (F10).** The rest of a list pattern, `[p, rest...]` or `[xs...]`, only matches a pair or the empty list, as the pattern table says ("a list"). The check takes constant time, so it does not detect an improper list whose end is further away. `h :: t` still matches any pair.
+- **Semantic errors.** Pattern variables that occur twice in a pattern, variants defined twice in a datatype, loop variables that occur twice in one for header (nested headers may shadow), and unknown time zones in date literals are errors. Every semantic error is reported once.
+- **Error recovery.** A statement that fails at its first token is skipped up to its end, so a stray `case` or `}` no longer causes a second error on the same line.
+- **Tests.** Every mapping comment of Grammar.bnf has a golden test; the tour (without the table) evaluates end to end, and also line by line in the REPL; truncated and randomly mutated programs check that the parser terminates without crashing and reports errors at positions within the source.
 
 ## Open questions
 
