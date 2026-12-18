@@ -156,7 +156,7 @@ This document accompanies `Sources/LispKitCS/Grammar.bnf`. Revision 14 encloses 
 | D11 | Quote restricted to symbols, literals and `'( … )` | `Quote` |
 | D13 | `while … unless ident do …` kept | `Expression` |
 | D14 | Native import syntax (parenthesized modifiers since round 13: `import (srfi.1 only fold prefix s1-)`) | `Import` |
-| D15 | Source positions via `.syntax` | — |
+| D15 | Source positions via `.syntax`; not feasible with LispKit's compiler (see Implementation notes) | — |
 | F1–F5 | Vectors, bytevectors, for loops, multiple values, records, spreadsheet references | Part 2 |
 
 New in this revision: parenthesized import modifiers (D14) and rule N4 (L11). Revision 13 added optional semicolons (L11). Revision 12 settled the date questions (F13). Revision 11 added date literals (F13). Revision 10 kept table rows as lists (F11). Revision 9 added `Self` (F12), record patterns (F4) and cell names (F5). Revision 8 added the sheet representation (F12). Revision 7 added member access on datatype values (F10), zero-based reference coordinates (F5) and the sheet options (F12). Revision 6 added algebraic datatypes and `match` (F10), table literals (F11) and range values (F5). Revision 5 added pair patterns in for headers (F2) and cell identifiers (F5). Revision 4 added optional parameters (D1), `throw` (F8), generator arguments (F7) and the CS printer (F9). Revision 3 added comprehensions (F7) and error handling (F8). The new open questions are at the end of this document.
@@ -1089,6 +1089,22 @@ Everything else used by the mappings comes from existing LispKit libraries.
 
 ---
 
+## Implementation notes
+
+The first implementation milestone (scanner, parser, translator and the core of the prelude) departs from the decisions above in these points:
+
+- **Source positions (D15).** LispKit's compiler does not accept `.syntax` nodes: compiling one ends in `preconditionFailure("cannot push syntax onto stack")`. The translator therefore emits plain expressions. Syntax errors and translation errors carry exact CS positions; runtime errors carry none.
+- **`match` (F10).** The translator compiles `match` into explicit matching code instead of using the `match` form of `(lispkit datatype)`. It uses the same deconstruction protocol (`deconstruct-datatype`), so datatypes, CS records and `define-pattern` work unchanged, and the decided semantics stay: literals compare with `equal?`, and no matching case is an error. The `match` form has three bugs that CS patterns would hit:
+  - `(p as v)` expands into the pattern `(cons p q)`, so `cons` becomes a pattern variable and the patterns after it are not bound.
+  - A list pattern applied to a shorter list raises a type error (`car` of `()`) instead of failing to match.
+  - A list pattern applied to a value that is not a list raises a type error instead of failing to match.
+- **Library names (D14).** Keywords are valid parts of library names, as in `import lispkit.datatype` or `import lispkit.record`; Grammar.bnf is updated. A keyword cannot be imported by name; `` (lispkit.match only `match`) `` uses a verbatim identifier.
+- **Uncaught raises.** LispKit returns an object that is raised but not caught, and is not an error object, as the result of the evaluation. `CSContext` wraps top-level expressions so that such a raise becomes an error.
+- **Spread arguments and elements** accept any iterable collection, not only lists (`cs-spread`).
+- **Record constructors** check the number of arguments themselves, so arity errors name the record.
+
 ## Open questions
 
-None. All questions raised in the review rounds have been decided. New questions will come up during implementation; they will be recorded here.
+1. **`(lispkit datatype)`.** The three `match` bugs above are being fixed upstream in swift-lispkit (decided). CS does not depend on the fix.
+
+Decided after the first milestone: runtime errors stay without CS source positions.

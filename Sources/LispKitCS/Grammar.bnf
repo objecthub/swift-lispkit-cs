@@ -487,8 +487,10 @@ Import                = 'import' ImportSet ( ',' ImportSet )* ','?   ; (import s
 ImportSet             = LibraryName
                       | '(' ImportSet ImportModifier+ ','? ')'
 LibraryName           = LibraryNamePart ( '.' LibraryNamePart )*      ; (part ...)
-LibraryNamePart       = ident | uinteger-10 | cs-decimal                ; LispKit also accepts
+LibraryNamePart       = ident | keyword | uinteger-10 | cs-decimal      ; LispKit also accepts
                                                                      ; flonum components
+;; Keywords are valid library name parts, since LispKit has libraries such as
+;; `(lispkit datatype)`, `(lispkit record)` and `(lispkit match)`: `import lispkit.datatype`.
 ImportModifier        = 'only' ident ( ',' ident )*                   ; (only set id ...)
                       | 'except' ident ( ',' ident )*                 ; (except set id ...)
                       | 'prefix' ident                               ; (prefix set id)

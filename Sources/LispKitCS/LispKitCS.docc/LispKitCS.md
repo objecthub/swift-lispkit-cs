@@ -1,13 +1,72 @@
 # ``LispKitCS``
 
-<!--@START_MENU_TOKEN@-->Summary<!--@END_MENU_TOKEN@-->
+A conventional, infix syntax for the Scheme implementation LispKit.
 
 ## Overview
 
-<!--@START_MENU_TOKEN@-->Text<!--@END_MENU_TOKEN@-->
+LispKit CS lets applications offer LispKit as a scripting or formula language with a
+familiar syntax. A CS program is parsed into a syntax tree, translated into ordinary
+LispKit expressions and evaluated by LispKit's compiler and virtual machine:
+
+```
+fib(n) := if n < 2 then n else fib(n - 1) + fib(n - 2)
+squares := [x * x for x in [1, 2, 3, 4] if odd?(x)]
+datatype Tree {
+  case Leaf()
+  case Node(left, value, right)
+}
+size(t) := match t {
+  case Leaf(): 0
+  case Node(l, _, r): size(l) + 1 + size(r)
+}
+```
+
+The syntax is specified in `Grammar.bnf`; `Documentation/GrammarReview.md` explains the
+design decisions.
+
+Use ``CSContext`` to parse and evaluate CS code on top of a LispKit `Context`:
+
+```swift
+let context = LispKitContext(delegate: delegate)
+let cs = try CSContext(context: context)
+let env = try cs.makeEnvironment()
+let result = try cs.eval(program: "fib(n) := ...\nfib(20)", in: env)
+```
+
+Parsing never throws: ``CSContext/parse(program:)`` returns the syntax tree together with
+all diagnostics, and ``CSParseResult/isIncomplete`` tells a REPL that the input ended in the
+middle of a construct. The `compile` and `eval` methods throw the first error as a LispKit
+`RuntimeError`.
+
+Names introduced by the translation are qualified with the CS core environment
+(``CSCoreEnvironment``), so user definitions such as `list := 5` never change the meaning
+of CS syntax. The runtime support lives in the Scheme library `(lispkit cs)`, which is
+shipped with this framework.
 
 ## Topics
 
-### <!--@START_MENU_TOKEN@-->Group<!--@END_MENU_TOKEN@-->
+### Evaluation
 
-- <!--@START_MENU_TOKEN@-->``Symbol``<!--@END_MENU_TOKEN@-->
+- ``CSContext``
+- ``CSOptions``
+- ``CSCoreEnvironment``
+
+### Parsing
+
+- ``CSScanner``
+- ``CSParser``
+- ``CSParseResult``
+- ``CSToken``
+- ``CSDiagnostic``
+- ``CSDiagnostics``
+
+### Syntax tree
+
+- ``CSStatement``
+- ``CSDefinition``
+- ``CSExpr``
+- ``CSPattern``
+
+### Translation
+
+- ``CSTranslator``
