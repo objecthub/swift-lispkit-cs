@@ -58,10 +58,14 @@ public final class CSContext {
   /// The CS printer used by `cs-write`, `cs-display` and `cs-string`
   public let printer: CSPrinter
 
-  /// Libraries imported by `makeEnvironment()` by default
+  /// The library that CS code needs in its environment: `(lispkit cs)`. The translation
+  /// of CS syntax refers only to the CS core environment, so CS code needs no other library;
+  /// which procedures it can call by name is chosen with the libraries of its environment.
+  public static let csLibrary: [String] = ["lispkit", "cs"]
+
+  /// The libraries `makeEnvironment()` imports by default, in addition to `(lispkit cs)`
   public static let defaultLibraries: [[String]] = [["lispkit", "base"],
-                                                    ["lispkit", "date-time"],
-                                                    ["lispkit", "cs"]]
+                                                    ["lispkit", "date-time"]]
 
   /// Returns the CS context of `context`. The first request registers the prelude
   /// `(lispkit cs)` with the LispKit context and creates the CS context.
@@ -95,10 +99,41 @@ public final class CSContext {
     return self.evaluations.last?.options
   }
 
-  /// Creates a new environment for CS programs, importing `libraries`.
+  /// The interaction environment of the LispKit context, prepared for CS
+  private var interactionEnvironment: Env? = nil
+
+  /// The default environment of CS code: the interaction environment of the LispKit
+  /// context, so that CS and Scheme code share their definitions, and procedures such as
+  /// `load` and `interaction-environment` refer to it. When it is first used, `(lispkit cs)`
+  /// is imported into it, and nothing else: the host chooses the other libraries, e.g.
+  /// `(lispkit base)` or `(scheme base)`, as for Scheme code. Hosts that need separate
+  /// environments, e.g. one per document, create them with `makeEnvironment(importing:)`.
+  public var environment: Env {
+    get throws {
+      if let env = self.interactionEnvironment {
+        return env
+      }
+      let env = Env(self.context.environment)
+      try self.importLibraries([CSContext.csLibrary], into: env)
+      self.interactionEnvironment = env
+      return env
+    }
+  }
+
+  /// Creates a new environment, separate from the default environment `environment`, and
+  /// imports `(lispkit cs)` and then `libraries` into it.
   public func makeEnvironment(importing libraries: [[String]] = CSContext.defaultLibraries)
                 throws -> Env {
-    let environment = Environment(in: self.context)
+    let env = Env(Environment(in: self.context))
+    try self.importLibraries([CSContext.csLibrary] + libraries, into: env)
+    return env
+  }
+
+  /// Imports `libraries` into the global environment `env`.
+  public func importLibraries(_ libraries: [[String]], into env: Env) throws {
+    guard let environment = env.environment else {
+      throw RuntimeError.custom("error", "cannot import libraries into a local environment", [])
+    }
     let result = self.context.evaluator.execute { _ in
       for library in libraries {
         try environment.import(library)
@@ -108,7 +143,6 @@ public final class CSContext {
     if case .error(let error) = result {
       throw error
     }
-    return Env(environment)
   }
 
   // MARK: - Parsing and translation
@@ -172,23 +206,24 @@ public final class CSContext {
 
   // MARK: - Evaluation
 
-  /// Evaluates a CS program in `env` and returns the value of its last top-level item.
-  /// Syntax errors and uncaught runtime errors are thrown.
+  /// Evaluates a CS program in `env` (by default, `environment`) and returns the value of
+  /// its last top-level item. Syntax errors and uncaught runtime errors are thrown.
   public func eval(program: String,
                    sourceId: UInt16 = SourceManager.consoleSourceId,
                    options: CSOptions = .program,
-                   in env: Env) throws -> Expr {
+                   in env: Env? = nil) throws -> Expr {
     let exprs = try self.compile(program: program, sourceId: sourceId, options: options)
-    return try self.evaluate(exprs, in: env, options: options)
+    return try self.evaluate(exprs, in: try env ?? self.environment, options: options)
   }
 
-  /// Evaluates a CS formula in `env`. Syntax errors and uncaught runtime errors are thrown.
+  /// Evaluates a CS formula in `env` (by default, `environment`). Syntax errors and uncaught
+  /// runtime errors are thrown.
   public func eval(formula: String,
                    sourceId: UInt16 = SourceManager.consoleSourceId,
                    options: CSOptions = .formula,
-                   in env: Env) throws -> Expr {
+                   in env: Env? = nil) throws -> Expr {
     let expr = try self.compile(formula: formula, sourceId: sourceId, options: options)
-    return try self.evaluate([expr], in: env, options: options)
+    return try self.evaluate([expr], in: try env ?? self.environment, options: options)
   }
 
   /// Evaluates the top-level expressions `exprs` one after the other and returns the value

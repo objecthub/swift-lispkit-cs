@@ -223,7 +223,7 @@ import LispKit
   /// incomplete line is detected as such.
   @Test func tourInRepl() throws {
     let cs = try CSContext.shared(in: makeTestContext().0)
-    let env = try cs.makeEnvironment()
+    let env = try hostEnvironment(of: cs)
     let repl = CSRepl(cs: cs, env: env)
     let prelude = """
       import (srfi.1 only fold)

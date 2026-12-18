@@ -30,9 +30,23 @@ func makeTestContext() -> (Context, TestDelegate) {
   let context = LispKitContext(delegate: delegate,
                                commandLineArguments: [],
                                includeDocumentPath: nil)
+  #if SWIFT_PACKAGE
+  // LispKit does not bundle its libraries when it is built with the Swift Package Manager
+  if let root = CSPackageResources.lispKitResources() {
+    CSPackageResources.addSearchPaths(for: root, to: context)
+  }
+  #endif
   try! context.bootstrap()
   retain(context, delegate)
   return (context, delegate)
+}
+
+/// Returns the default environment of `cs` after importing the libraries that a host such
+/// as the REPL tool imports: `(lispkit base)` and `(lispkit date-time)`.
+func hostEnvironment(of cs: CSContext) throws -> Env {
+  let env = try cs.environment
+  try cs.importLibraries(CSContext.defaultLibraries, into: env)
+  return env
 }
 
 /// Shared symbol table for tests that only scan and parse.

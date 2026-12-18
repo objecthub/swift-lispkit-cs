@@ -73,7 +73,11 @@ public final class CSCoreEnvironment {
 
   /// The URL of the prelude library `(lispkit cs)` in the bundle of this framework.
   public static var preludeURL: URL? {
+    #if SWIFT_PACKAGE
+    return Bundle.module.url(forResource: "cs", withExtension: "sld")
+    #else
     return Bundle(for: CSCoreEnvironment.self).url(forResource: "cs", withExtension: "sld")
+    #endif
   }
 
   /// Registers the prelude libraries `(lispkit cs runtime)` and `(lispkit cs)`, which are

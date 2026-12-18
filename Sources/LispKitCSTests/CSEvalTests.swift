@@ -20,7 +20,7 @@ import LispKit
     let (context, delegate) = makeTestContext()
     self.delegate = delegate
     self.cs = try CSContext.shared(in: context)
-    self.env = try self.cs.makeEnvironment()
+    self.env = try hostEnvironment(of: self.cs)
   }
 
   /// Evaluates `source` and returns the result in LispKit's written form.
@@ -426,6 +426,72 @@ import LispKit
     #expect(throws: RuntimeError.self) {
       try self.cs.eval(formula: "cs-load(\"\(file.path)\")", in: self.env)
     }
+  }
+
+  /// CS code is evaluated in LispKit's interaction environment by default; environments
+  /// created with `makeEnvironment` are separate.
+  @Test func environments() throws {
+    let context = self.cs.context
+    #expect(try self.cs.environment.environment === context.environment)
+    // Scheme's `load` defines into the interaction environment
+    let file = FileManager.default.temporaryDirectory
+      .appendingPathComponent("cs-env-" + UUID().uuidString + ".scm")
+    try "(define (scheme-twice x) (* 2 x))".write(to: file, atomically: true, encoding: .utf8)
+    defer {
+      try? FileManager.default.removeItem(at: file)
+    }
+    _ = try self.cs.eval(program: "load(\"\(file.path)\")")
+    #expect(try self.cs.eval(program: "scheme-twice(21)").description == "42")
+    // CS definitions are visible to Scheme code in the interaction environment
+    _ = try self.cs.eval(program: "cs-thrice(x) := 3 * x")
+    #expect(try self.cs.eval(program: "eval('(cs-thrice 5), interaction-environment())")
+              .description == "15")
+    // A separate environment sees neither
+    let separate = try self.cs.makeEnvironment()
+    #expect(throws: RuntimeError.self) {
+      try self.cs.eval(program: "cs-thrice(1)", in: separate)
+    }
+    _ = try self.cs.eval(program: "cs-thrice := 0", in: separate)
+    #expect(try self.cs.eval(program: "cs-thrice(2)").description == "6")
+  }
+
+  /// The default environment only has `(lispkit cs)`; CS syntax needs no other library, and
+  /// the host chooses the procedures that CS code can call by name.
+  @Test func minimalEnvironment() throws {
+    let cs = try CSContext.shared(in: makeTestContext().0)
+    let program = """
+      record Point(x, y)
+      datatype Tree {
+        case Leaf()
+        case Node(l, v, r)
+      }
+      size(t) := match t {
+        case Leaf(): 0
+        case Node(l, _, r): size(l) + 1 + size(r)
+      }
+      total := 0
+      for x in [1, 2, 3] do total = total + x
+      p := Point(3, 4)
+      [size(Node(Leaf(), 1, Node(Leaf(), 2, Leaf()))), total,
+       [x * x for x in [1, 2, 3, 4] if x != 2], try 1 / 0 catch e => "caught",
+       [a: 1, b: 2]['b], p.x + p.y, "ab" & "cd", 2 < 3, #date[2026-12-18T12:00Z]]
+      """
+    #expect(try cs.printer.write(cs.eval(program: program)) ==
+              "[2, 6, [1, 9, 16], \"caught\", 2, 7, \"abcd\", true, #date[2026-12-18T12:00Z]]")
+    #expect(throws: RuntimeError.self) {
+      try cs.eval(program: "length([1, 2])")
+    }
+    // With `(scheme base)`, R7RS procedures are available, but not those of LispKit
+    try cs.importLibraries([["scheme", "base"]], into: cs.environment)
+    #expect(try cs.eval(program: "length([1, 2])").description == "2")
+    #expect(throws: RuntimeError.self) {
+      try cs.eval(program: "iota(3)")
+    }
+    // `makeEnvironment` always imports `(lispkit cs)`
+    let env = try cs.makeEnvironment(importing: [["scheme", "base"]])
+    #expect(try cs.eval(program: "cs-string([1])", in: env).description == "\"[1]\"")
+    #expect(try cs.eval(program: "iota(3)", in: hostEnvironment(of: cs)).description ==
+              "(0 1 2)")
   }
 
   @Test func formulas() throws {

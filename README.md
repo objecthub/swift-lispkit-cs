@@ -10,6 +10,10 @@ into ordinary LispKit expressions and evaluated by LispKit. The syntax is specif
 
 ## Building
 
+LispKitCS can be built with Xcode or with the Swift Package Manager.
+
+### Xcode
+
 The framework `LispKitCS` is built with Xcode (`LispKitCS.xcodeproj`) and currently
 supports macOS. LispKit is integrated with [Carthage](https://github.com/Carthage/Carthage).
 
@@ -45,6 +49,36 @@ supports macOS. LispKit is integrated with [Carthage](https://github.com/Carthag
 `Carthage/Build` is not under version control, so steps 1 and 2 are needed after cloning
 the repository.
 
+### Swift Package Manager
+
+[Package.swift](Package.swift) builds the library `LispKitCS`, the REPL `lispkit-cs` and the
+tests. It depends on the `master` branch of LispKit, like the Cartfile, and needs no
+Carthage setup:
+
+```bash
+swift build
+```
+
+```bash
+swift test
+```
+
+```bash
+swift run lispkit-cs
+```
+
+`swift build -c release` builds an optimized REPL; `swift build -c release --show-bin-path`
+prints the folder it is placed in.
+
+When LispKit is built with the Swift Package Manager, it does not bundle its resources
+(its Scheme libraries, assets and prelude). The REPL and the tests therefore take them
+from LispKit's source code: from its checkout in `.build/checkouts/swift-lispkit`, from
+`Packages/swift-lispkit` after `swift package edit swift-lispkit`, or from a
+`swift-lispkit` directory next to this one. `-r` gives the REPL another location, e.g.
+`swift run lispkit-cs -r ../swift-lispkit/Sources/LispKit/Resources`. The CS prelude
+`cs.sld` is a resource of the package: a copied `lispkit-cs` binary needs the resource
+bundles (`*.bundle`) of its build folder next to it.
+
 ## REPL
 
 The scheme `lispkit-cs` builds a command-line REPL on top of `LispKitTools`, the REPL
@@ -77,7 +111,10 @@ line while it is incomplete, and an empty line ends it. Ctrl-D or `exit()` leave
 REPL. `lispkit-cs program.cs arg ...` runs a program, `-p prelude.cs` runs a CS file
 before the REPL starts, `cs-load("file.cs")` loads a CS file from within the REPL or a
 program, `-i "lispkit json"` imports a library, and `--references` enables
-spreadsheet references; `-h` lists all flags. Line editing needs a terminal whose `TERM`
+spreadsheet references; `-h` lists all flags. As in LispKit's REPL, code is evaluated in
+LispKit's interaction environment, so Scheme files loaded with `load("file.scm")` define
+names that CS code can use. The REPL imports `(lispkit base)` and `(lispkit date-time)`;
+with `--r7rs`, it imports `(scheme base)` instead. Line editing needs a terminal whose `TERM`
 is set, and is not available in Xcode's console.
 
 ## Examples
@@ -94,3 +131,9 @@ build/Build/Products/Debug/lispkit-cs Examples/Tour.cs
 
 `LispKitCS.framework` links `LispKit.framework` but does not embed it. An app that uses
 LispKitCS embeds both frameworks.
+
+A Swift package or an Xcode project can instead add this repository as a package
+dependency and use the product `LispKitCS`. Since LispKit's package does not bundle
+LispKit's resources, the app has to provide them, e.g. by copying
+`Sources/LispKit/Resources` of LispKit into its bundle and adding the directories to the
+search paths of the LispKit context.

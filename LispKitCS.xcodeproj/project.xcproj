@@ -14,6 +14,7 @@
     { "path": "Cartfile" },
     { "path": "README.md" },
     { "path": "LICENSE" },
+    { "path": "Package.swift" },
     {
       "kind": "group",
       "path": "Sources/LispKitCS",
@@ -45,6 +46,7 @@
             { "path": "CSPrinter.swift", "target-membership": [ "LispKitCS/compile-sources" ] },
             { "path": "CSNativeLibrary.swift", "target-membership": [ "LispKitCS/compile-sources" ] },
             { "path": "CSRepl.swift", "target-membership": [ "LispKitCS/compile-sources" ] },
+            { "path": "CSPackageResources.swift", "target-membership": [ "LispKitCS/compile-sources" ] },
           ],
         }, {
           "kind": "group",
@@ -76,6 +78,42 @@
       ],
     }, {
       "kind": "group",
+      "path": "Examples",
+      "children": [
+        {
+          "kind": "group",
+          "path": "Output",
+          "children": [
+            { "path": "AvlTrees.txt" },
+            { "path": "BankAccounts.txt" },
+            { "path": "Calculator.txt" },
+            { "path": "Coroutines.txt" },
+            { "path": "EditDistance.txt" },
+            { "path": "Numbers.txt" },
+            { "path": "Pi.txt" },
+            { "path": "Queens.txt" },
+            { "path": "SpellNumbers.txt" },
+            { "path": "TopologicalSort.txt" },
+            { "path": "Tour.txt" },
+            { "path": "WordFrequency.txt" },
+          ],
+        },
+        { "path": "AvlTrees.cs" },
+        { "path": "BankAccounts.cs" },
+        { "path": "Calculator.cs" },
+        { "path": "Coroutines.cs" },
+        { "path": "EditDistance.cs" },
+        { "path": "Numbers.cs" },
+        { "path": "Pi.cs" },
+        { "path": "Queens.cs" },
+        { "path": "README.md" },
+        { "path": "SpellNumbers.cs" },
+        { "path": "TopologicalSort.cs" },
+        { "path": "Tour.cs" },
+        { "path": "WordFrequency.cs" },
+      ],
+    }, {
+      "kind": "group",
       "path": "Documentation",
       "children": [
         { "path": "GrammarReview.md" },
@@ -89,9 +127,9 @@
           "target-membership": [
             "LispKitCS/frameworks",
             "LispKitCSTests/frameworks",
+            { "build-phase": "LispKitCSTests/copy/Embed Frameworks", "code-sign-on-copy": true, "header-preservation": "remove-on-copy" },
             "LispKitCSRepl/frameworks",
             { "build-phase": "LispKitCSRepl/copy/Copy Frameworks", "code-sign-on-copy": true, "header-preservation": "remove-on-copy" },
-            { "build-phase": "LispKitCSTests/copy/Embed Frameworks", "code-sign-on-copy": true, "header-preservation": "remove-on-copy" },
           ],
         }, {
           "path": "Carthage/Build/Mac/LispKitTools.framework",
@@ -105,7 +143,16 @@
       "kind": "group",
       "name": "Products",
       "children": [
-        { "path": "<PRODUCTS>/LispKitCS.framework", "id": "CCCDEDE230CACDA60007F9D9", "type": "wrapper.framework", "index": false, "target-membership": [ "LispKitCSTests/frameworks", "LispKitCSRepl/frameworks" ] },
+        {
+          "path": "<PRODUCTS>/LispKitCS.framework",
+          "id": "CCCDEDE230CACDA60007F9D9",
+          "type": "wrapper.framework",
+          "index": false,
+          "target-membership": [
+            "LispKitCSTests/frameworks",
+            "LispKitCSRepl/frameworks",
+          ],
+        },
         { "path": "<PRODUCTS>/LispKitCSTests.xctest", "id": "CCCDEDED30CACDA60007F9D9", "type": "wrapper.cfbundle", "index": false },
         { "path": "<PRODUCTS>/lispkit-cs", "id": "CCCDEE0230CACDA60007F9D9", "type": "compiled.mach-o.executable", "index": false },
       ],

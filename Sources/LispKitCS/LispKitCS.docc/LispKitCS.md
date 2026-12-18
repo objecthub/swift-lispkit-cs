@@ -32,10 +32,21 @@ returns it, creating it on first request.
 let context = LispKitContext(delegate: delegate)
 try context.bootstrap()
 let cs = try CSContext.shared(in: context)
-let env = try cs.makeEnvironment()
-let result = try cs.eval(program: "fib(n) := ...\nfib(20)", in: env)
-let total = try cs.eval(formula: "sum(A1:A10)", in: env)
+try cs.importLibraries(CSContext.defaultLibraries, into: cs.environment)
+let result = try cs.eval(program: "fib(n) := ...\nfib(20)")
+let total = try cs.eval(formula: "sum(A1:A10)")
 ```
+
+CS code is evaluated in ``CSContext/environment`` unless another environment is given. It
+is the interaction environment of the LispKit context, so CS and Scheme code share their
+definitions, and Scheme procedures such as `load` and `interaction-environment` refer to
+it. When it is first used, only `(lispkit cs)` is imported into it: CS syntax needs no other
+library, so the host chooses which procedures CS code can call by name, e.g. those of
+`(lispkit base)` and `(lispkit date-time)` (``CSContext/defaultLibraries``) or only those of
+`(scheme base)`, as it does for Scheme code. A host that needs separate environments, e.g.
+one per document, creates them with ``CSContext/makeEnvironment(importing:)``, which
+imports `(lispkit cs)` and the given libraries, and passes them to `eval`; Scheme files are
+then loaded into them with `load(path, env)`, and CS files with `cs-load`.
 
 Whether spreadsheet references (`A1`, `B2:C5`, `Self`) are recognized is decided for each
 piece of code with ``CSOptions``: programs are parsed without references by default

@@ -42,7 +42,7 @@ import LispKit
       encoding: .utf8)
     let (context, delegate) = makeTestContext()
     let cs = try CSContext.shared(in: context)
-    let env = try cs.makeEnvironment()
+    let env = try hostEnvironment(of: cs)
     _ = try cs.eval(program: source, in: env)
     #expect(delegate.output == expected)
   }

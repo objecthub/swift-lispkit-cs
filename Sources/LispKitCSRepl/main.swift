@@ -40,7 +40,7 @@ final class CSReplTool: LispKitRepl {
     return CSOptions(referencesEnabled: self.references.wasSet)
   }
 
-  /// Libraries to import into the CS environment, in addition to the default ones
+  /// Libraries to import into the environment, after the CS default libraries
   private var libraries: [[String]] = []
 
   init() {
@@ -55,14 +55,15 @@ final class CSReplTool: LispKitRepl {
 
   // MARK: - Configuration
 
-  /// Collects the libraries given by `-i`, `--lispkit` and `--r7rs`; they are imported into
-  /// the CS environment when it is created.
+  /// Collects the libraries to import into the environment: `(lispkit base)` and
+  /// `(lispkit date-time)`, or `(scheme base)` with `--r7rs`, followed by the libraries given
+  /// by `-i`.
   override func importLibraries(_ initialLibraries: [String]) -> Bool {
     var libs = initialLibraries
-    if self.lispkit.wasSet {
-      libs.append("lispkit base")
-    } else if self.r7rs.wasSet {
+    if self.r7rs.wasSet && !self.lispkit.wasSet {
       libs.append("scheme base")
+    } else {
+      libs.append(contentsOf: ["lispkit base", "lispkit date-time"])
     }
     libs.append(contentsOf: self.importLibs.value)
     for lib in libs {
@@ -76,6 +77,35 @@ final class CSReplTool: LispKitRepl {
     return true
   }
 
+  /// Adds the resources in `root` (given with `-r`) to the search paths. Unlike LispKit's
+  /// REPL, this does not make `root/Prelude.scm` the prelude: the prelude is a CS file.
+  override func setupBinaryBundle(root: URL) -> Bool {
+    if let context = self.context {
+      CSPackageResources.addSearchPaths(for: root, to: context)
+    }
+    return true
+  }
+
+  /// Sets up the resources given with `-r`. When built with the Swift Package Manager,
+  /// LispKit does not bundle its resources; without `-r`, they are taken from the source
+  /// code of LispKit.
+  override func setupRootPaths(includeInternalResources: Bool) -> Bool {
+    guard super.setupRootPaths(includeInternalResources: includeInternalResources) else {
+      return false
+    }
+    #if SWIFT_PACKAGE
+    if !self.roots.wasSet {
+      guard let root = CSPackageResources.lispKitResources() else {
+        print("cannot find the resources of LispKit; use " +
+              "-r <LispKit>/Sources/LispKit/Resources")
+        return false
+      }
+      return self.setupBinaryBundle(root: root)
+    }
+    #endif
+    return true
+  }
+
   /// Sets up CS (the last configuration step) and runs the prelude given with `-p` as a CS
   /// file. LispKit's default prelude is a Scheme file and is not loaded.
   override func loadPrelude() -> Bool {
@@ -85,7 +115,11 @@ final class CSReplTool: LispKitRepl {
     do {
       let cs = try CSContext.shared(in: context)
       self.cs = cs
-      self.env = try cs.makeEnvironment(importing: CSContext.defaultLibraries + self.libraries)
+      // CS code is evaluated in LispKit's interaction environment, like Scheme code in
+      // LispKit's REPL, so that `load` and `interaction-environment` refer to it
+      let env = try cs.environment
+      try cs.importLibraries(self.libraries, into: env)
+      self.env = env
     } catch let error as RuntimeError {
       print("cannot set up LispKit CS: \(error.printableDescription(context: context))")
       return false

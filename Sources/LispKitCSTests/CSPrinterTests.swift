@@ -19,7 +19,7 @@ import LispKit
     let (context, delegate) = makeTestContext()
     self.delegate = delegate
     self.cs = try CSContext.shared(in: context)
-    self.env = try self.cs.makeEnvironment()
+    self.env = try hostEnvironment(of: self.cs)
   }
 
   /// Evaluates `source` and returns the result in its written CS form.
