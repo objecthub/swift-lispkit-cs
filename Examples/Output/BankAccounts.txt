@@ -1,0 +1,25 @@
+Statement of account 1001 (Alice)
+  2026-01-05        500  salary
+  2026-01-05       -120  groceries
+  2026-01-12        500  salary
+  2026-01-19        500  salary
+  2026-01-19       -120  groceries
+  2026-01-26        500  salary
+  2026-01-26       -800  transfer to 1002
+  balance: 2880
+
+Statement of account 1002 (Bob), savings at 3%
+  2026-01-26        800  transfer from 1001
+  2026-02-02          2  interest
+  2026-02-23        800  transfer from 1001
+  2026-03-02          4  interest
+  2026-03-23        800  transfer from 1001
+  balance: 2406
+
+insufficient funds for 1000000 in account 1001
+unknown account 9999
+transferred 10 to 1002
+log: ["transfer of 1000000", "transfer of 10", "transfer of 10"]
+Alice: 2870
+Bob: 2416
+total: 5286

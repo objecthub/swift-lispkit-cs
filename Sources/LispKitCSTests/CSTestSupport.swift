@@ -22,12 +22,16 @@ final class TestDelegate: ContextDelegate {
   }
 }
 
-/// Creates a fresh LispKit context for tests.
+/// Creates a fresh, bootstrapped LispKit context for tests, set up like a host would. Like a
+/// host, the tests keep the context alive while its CS context is used (it refers to the
+/// LispKit context with `unowned`), and keep the delegate alive as long as the context.
 func makeTestContext() -> (Context, TestDelegate) {
   let delegate = TestDelegate()
   let context = LispKitContext(delegate: delegate,
                                commandLineArguments: [],
                                includeDocumentPath: nil)
+  try! context.bootstrap()
+  retain(context, delegate)
   return (context, delegate)
 }
 
@@ -110,34 +114,26 @@ func sexpr(_ expr: Expr, _ symbols: SymbolTable) -> String {
 
 /// A CS context for translation tests (no evaluation happens in it)
 let translationContext: CSContext = {
-  let (context, delegate) = makeTestContext()
-  retain(delegate)
-  return try! CSContext(context: context)
+  return try! CSContext.shared(in: makeTestContext().0)
 }()
 
-/// A CS context with spreadsheet references enabled, for translation tests
-let referenceTranslationContext: CSContext = {
-  let (context, delegate) = makeTestContext()
-  retain(delegate)
-  return try! CSContext(context: context, options: CSOptions(referencesEnabled: true))
-}()
+/// Test contexts and their delegates; suites run in parallel, so access is locked
+nonisolated(unsafe) private var retainedObjects: [AnyObject] = []
+private let retainedObjectsLock = NSLock()
 
-/// Delegates must outlive their contexts; suites run in parallel, so access is locked
-nonisolated(unsafe) private var retainedDelegates: [TestDelegate] = []
-private let retainedDelegatesLock = NSLock()
-
-/// Keeps `delegates` alive until the end of the test run.
-func retain(_ delegates: TestDelegate...) {
-  retainedDelegatesLock.withLock {
-    retainedDelegates.append(contentsOf: delegates)
+/// Keeps `objects` alive until the end of the test run.
+private func retain(_ objects: AnyObject...) {
+  retainedObjectsLock.withLock {
+    retainedObjects.append(contentsOf: objects)
   }
 }
 
 /// Translates `source`; returns the s-expressions of the top-level items, one per line,
 /// or the diagnostics if there are errors.
 func translation(_ source: String, references: Bool = false) -> String {
-  let cs = references ? referenceTranslationContext : translationContext
-  let (exprs, diagnostics) = cs.translate(cs.parse(program: source))
+  let cs = translationContext
+  let (exprs, diagnostics) = cs.translate(
+    cs.parse(program: source, options: CSOptions(referencesEnabled: references)))
   let errors = diagnostics.filter { $0.isError }
   if !errors.isEmpty {
     return "errors: " + errors.map { $0.message }.joined(separator: "; ")

@@ -1,0 +1,34 @@
+2 solutions for n = 4
+10 solutions for n = 5
+4 solutions for n = 6
+40 solutions for n = 7
+92 solutions for n = 8
+
+ . . x . . .
+ . . . . . x
+ . x . . . .
+ . . . . x .
+ x . . . . .
+ . . . x . .
+
+ . x . . . .
+ . . . x . .
+ . . . . . x
+ x . . . . .
+ . . x . . .
+ . . . . x .
+
+ . . . . x .
+ . . x . . .
+ x . . . . .
+ . . . . . x
+ . . . x . .
+ . x . . . .
+
+ . . . x . .
+ x . . . . .
+ . . . . x .
+ . x . . . .
+ . . . . . x
+ . . x . . .
+

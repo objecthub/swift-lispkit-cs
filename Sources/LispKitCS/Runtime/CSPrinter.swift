@@ -24,21 +24,11 @@ public final class CSPrinter {
   /// The symbol table used by the scanner that checks identifiers
   public let symbols: SymbolTable
 
-  /// If true, symbols shaped like spreadsheet references (`A1`) are written with backquotes
-  public var referencesEnabled: Bool {
-    didSet {
-      if oldValue != self.referencesEnabled {
-        self.plainIdentifiers.removeAll()
-      }
-    }
-  }
-
   /// Cache: names which are plain identifiers (true) or need backquotes (false)
   private var plainIdentifiers: [String: Bool] = [:]
 
-  public init(symbols: SymbolTable, referencesEnabled: Bool = false) {
+  public init(symbols: SymbolTable) {
     self.symbols = symbols
-    self.referencesEnabled = referencesEnabled
   }
 
   // MARK: - Entry points
@@ -387,7 +377,9 @@ public final class CSPrinter {
     return res + "`"
   }
 
-  /// Returns true if `name` is scanned as a single plain identifier.
+  /// Returns true if `name` is scanned as a single plain identifier, with and without
+  /// spreadsheet references: names shaped like references (`A1`, `Self`) are written with
+  /// backquotes, since the written form must read back in code with references, too.
   public func isPlainIdentifier(_ name: String) -> Bool {
     if let res = self.plainIdentifiers[name] {
       return res
@@ -397,7 +389,7 @@ public final class CSPrinter {
       let diagnostics = CSDiagnostics()
       let tokens = CSScanner(source: name,
                              symbols: self.symbols,
-                             referencesEnabled: self.referencesEnabled,
+                             referencesEnabled: true,
                              diagnostics: diagnostics).scan()
       res = !diagnostics.hasErrors && tokens.count == 2 && tokens[0].kind == .ident &&
             tokens[0].text == name && tokens[0].lexeme == name

@@ -13,18 +13,12 @@ import LispKit
 /// programs must not crash, must terminate, and must report diagnostics at positions
 /// within the source.
 @Suite(.serialized) struct CSRobustnessTests {
-  /// Contexts of this suite; suites run in parallel and LispKit contexts are not
+  /// The context of this suite; suites run in parallel and LispKit contexts are not
   /// thread-safe, so the contexts shared by other suites are not used here.
   let cs: CSContext
-  let referenceCS: CSContext
 
   init() throws {
-    let (context, delegate) = makeTestContext()
-    let (referenceContext, referenceDelegate) = makeTestContext()
-    retain(delegate, referenceDelegate)
-    self.cs = try CSContext(context: context)
-    self.referenceCS = try CSContext(context: referenceContext,
-                                     options: CSOptions(referencesEnabled: true))
+    self.cs = try CSContext.shared(in: makeTestContext().0)
   }
 
   /// Snippets with constructs the tour does not cover
@@ -111,16 +105,16 @@ import LispKit
   private func check(program source: String,
                      references: Bool = false,
                      sourceLocation: SourceLocation = #_sourceLocation) {
-    let cs = references ? self.referenceCS : self.cs
-    let result = cs.parse(program: source)
-    let (_, diagnostics) = cs.translate(result)
+    let result = self.cs.parse(program: source,
+                               options: CSOptions(referencesEnabled: references))
+    let (_, diagnostics) = self.cs.translate(result)
     self.checkDiagnostics(result.diagnostics, of: source, sourceLocation: sourceLocation)
     self.checkDiagnostics(diagnostics, of: source, sourceLocation: sourceLocation)
   }
 
   /// Parses `source` as a formula and checks the diagnostics.
   private func check(formula source: String, sourceLocation: SourceLocation = #_sourceLocation) {
-    let parser = CSParser(source: source, symbols: self.referenceCS.context.symbols,
+    let parser = CSParser(source: source, symbols: self.cs.context.symbols,
                           referencesEnabled: true)
     let (_, diagnostics) = parser.parseFormula()
     self.checkDiagnostics(diagnostics, of: source, sourceLocation: sourceLocation)
@@ -136,7 +130,7 @@ import LispKit
       #expect(!diagnostics.contains { $0.isError }, "\(source): \(diagnostics)")
     }
     for formula in CSRobustnessTests.formulas {
-      let parser = CSParser(source: formula, symbols: self.referenceCS.context.symbols,
+      let parser = CSParser(source: formula, symbols: self.cs.context.symbols,
                             referencesEnabled: true)
       #expect(parser.parseFormula().1.isEmpty, "\(formula)")
     }
@@ -228,9 +222,7 @@ import LispKit
   /// The tour, fed to the REPL line by line, needs no explicit continuation: every
   /// incomplete line is detected as such.
   @Test func tourInRepl() throws {
-    let (context, delegate) = makeTestContext()
-    retain(delegate)
-    let cs = try CSContext(context: context)
+    let cs = try CSContext.shared(in: makeTestContext().0)
     let env = try cs.makeEnvironment()
     let repl = CSRepl(cs: cs, env: env)
     let prelude = """

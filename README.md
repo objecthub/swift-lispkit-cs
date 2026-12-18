@@ -75,9 +75,20 @@ cs> f(41)
 Results are printed in CS syntax; definitions print nothing. Input continues on the next
 line while it is incomplete, and an empty line ends it. Ctrl-D or `exit()` leaves the
 REPL. `lispkit-cs program.cs arg ...` runs a program, `-p prelude.cs` runs a CS file
-before the REPL starts, `-i "lispkit json"` imports a library, and `--references` enables
+before the REPL starts, `cs-load("file.cs")` loads a CS file from within the REPL or a
+program, `-i "lispkit json"` imports a library, and `--references` enables
 spreadsheet references; `-h` lists all flags. Line editing needs a terminal whose `TERM`
 is set, and is not available in Xcode's console.
+
+## Examples
+
+The directory [Examples](Examples) contains example programs written in LispKit CS:
+ports of LispKit's own examples and new programs that together cover the CS syntax,
+starting with a guided [tour](Examples/Tour.cs).
+
+```bash
+build/Build/Products/Debug/lispkit-cs Examples/Tour.cs
+```
 
 ## Using LispKitCS in an app
 

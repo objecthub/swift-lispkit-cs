@@ -1,0 +1,26 @@
+f(x)  = 3 * x ^ 2 + 2 * x - 1
+f'(x) = 6 * x + 2
+f(2)  = 15.0, f'(2) = 14.0
+
+f(x)  = sin(x) * cos(x)
+f'(x) = cos(x) * cos(x) + sin(x) * -sin(x)
+f(2)  = -0.37840124765396416, f'(2) = -0.6536436208636119
+
+f(x)  = x / (1 + x ^ 2)
+f'(x) = (1 + x ^ 2 - x * (2 * x)) / (1 + x ^ 2) ^ 2
+f(2)  = 0.4, f'(2) = -0.12
+
+f(x)  = exp(-x ^ 2)
+f'(x) = exp(-x ^ 2) * -(2 * x)
+f(2)  = 0.01831563888873418, f'(2) = -0.07326255555493671
+
+f(x)  = sqrt(1 - x) - (x - 1) * 2
+f'(x) = (-1) / (2 * sqrt(1 - x)) - 2
+f(2)  = -2 + 1i, f'(2) = -2 + 0.5i
+
+Mul(Var('a), Add(Var('b), Num(1)))
+parse("2 * x") == Mul(Num(2), Var('x)): true
+2 * (x + 1) = 4
+2 * (x + 1: expected )
+2 $ 3: unexpected character $ at position 2
+1 + y: unknown variable y

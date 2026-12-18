@@ -1,0 +1,15 @@
+in thread a; counter = 10
+in thread b; counter = 9
+in thread c; counter = 8
+in thread a; counter = 7
+in thread b; counter = 6
+in thread c; counter = 5
+in thread a; counter = 4
+in thread b; counter = 3
+in thread c; counter = 2
+in thread a; counter = 1
+in thread b; counter = 0
+quitting thread c
+quitting thread a
+quitting thread b
+all threads have quit

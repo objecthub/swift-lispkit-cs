@@ -7,7 +7,8 @@
 ;;; environment. Library `(lispkit cs)` exports its public part, which CS programs import by
 ;;; default; the helpers that only generated code uses are not part of it.
 ;;;
-;;; The printer (F9) is implemented natively by `(lispkit cs native)`. Tables (F11) and
+;;; The printer (F9) and `cs-load`, which loads CS files, are implemented natively by
+;;; `(lispkit cs native)`. Tables (F11) and
 ;;; spreadsheet references (F5, F12) are not implemented yet; their procedures raise
 ;;; "not yet supported" errors.
 ;;;
@@ -37,6 +38,7 @@
           cs-display
           cs-write-string
           cs-display-string
+          cs-load
           multi-ref
           multi-set!
           member-ref
@@ -465,6 +467,7 @@
           cs-string
           cs-write
           cs-display
+          cs-load
           multi-ref
           multi-set!
           member-ref

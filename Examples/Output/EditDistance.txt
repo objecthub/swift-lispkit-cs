@@ -1,0 +1,8 @@
+edit-distance("similar", "similar") = 0
+edit-distance("similar", "similarly") = 2
+edit-distance("same", "sand") = 2
+edit-distance("saturday", "sunday") = 3
+edit-distance("kitten", "sitting") = 3
+nearest words to "sabd": ["sand"]
+nearest words to "samd": ["sand", "same"]
+nearest words to "xyz": []

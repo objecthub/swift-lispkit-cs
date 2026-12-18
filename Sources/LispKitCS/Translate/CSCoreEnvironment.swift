@@ -30,7 +30,7 @@ public final class CSCoreEnvironment {
     ["lispkit", "cs", "runtime"]
   ]
 
-  public let context: Context
+  public unowned let context: Context
   public let environment: Environment
   public let env: Env
   private var cache: [String: Symbol] = [:]

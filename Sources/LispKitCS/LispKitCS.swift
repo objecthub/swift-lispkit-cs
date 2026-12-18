@@ -8,22 +8,39 @@
 import Foundation
 import LispKit
 
-/// Options for parsing and evaluating LispKit CS code.
-public struct CSOptions {
+/// Options for parsing a piece of LispKit CS code. They are passed with every call that
+/// parses code, since one CS context parses both programs and cell formulas.
+public struct CSOptions: Equatable {
 
-  /// Enables spreadsheet references such as `A1`, `B*` and `A1:C3` (F5)
+  /// Enables spreadsheet references such as `A1`, `B*`, `A1:C3` and `Self` (F5, F12).
+  /// Otherwise, these are plain identifiers.
   public var referencesEnabled: Bool
 
   public init(referencesEnabled: Bool = false) {
     self.referencesEnabled = referencesEnabled
   }
 
-  public static let `default` = CSOptions()
+  /// The default options for programs: without spreadsheet references
+  public static let program = CSOptions(referencesEnabled: false)
+
+  /// The default options for cell formulas: with spreadsheet references
+  public static let formula = CSOptions(referencesEnabled: true)
 }
 
 ///
 /// `CSContext` connects LispKit CS to a LispKit context: it parses CS source code, translates
 /// it into LispKit expressions and evaluates them.
+///
+/// There is one CS context per LispKit context: the library `(lispkit cs native)` of the
+/// LispKit context owns it and creates it when it is first requested, e.g. with
+/// ``shared(in:)``. Whether spreadsheet references are enabled is an option of each call
+/// that parses code (``CSOptions``), so the same CS context parses programs and cell
+/// formulas.
+///
+/// Like LispKit code in general, CS code should be evaluated in a bootstrapped LispKit
+/// context (`Context.bootstrap()`); otherwise, `try`/`catch` does not catch the errors
+/// raised by primitives such as `1 / 0`. The order in which the LispKit context is
+/// bootstrapped and its CS context is created does not matter.
 ///
 /// Parsing never throws; it returns the syntax tree together with all diagnostics. The
 /// `compile` and `eval` methods throw the first error as a LispKit `RuntimeError` of kind
@@ -31,42 +48,52 @@ public struct CSOptions {
 ///
 public final class CSContext {
 
-  /// The LispKit context
-  public let context: Context
+  /// The LispKit context. It owns this CS context through its library
+  /// `(lispkit cs native)`, so the reference is unowned, as in LispKit's own objects.
+  public unowned let context: Context
 
   /// The CS core environment (D12)
   public let core: CSCoreEnvironment
 
-  /// The options for parsing
-  public let options: CSOptions
+  /// The CS printer used by `cs-write`, `cs-display` and `cs-string`
+  public let printer: CSPrinter
 
   /// Libraries imported by `makeEnvironment()` by default
   public static let defaultLibraries: [[String]] = [["lispkit", "base"],
                                                     ["lispkit", "date-time"],
                                                     ["lispkit", "cs"]]
 
-  /// Creates a CS context on top of `context`; registers the prelude `(lispkit cs)` and
-  /// creates the CS core environment.
-  public init(context: Context, options: CSOptions = .default) throws {
-    self.context = context
-    self.options = options
-    // Errors that primitives throw only reach `try`/`catch` (and other exception handlers)
-    // once the context is bootstrapped; bootstrap it unless the host has done so already.
-    if context.evaluator.raiseProc == nil {
-      try context.bootstrap()
-    }
-    self.core = try CSCoreEnvironment(context: context)
+  /// Returns the CS context of `context`. The first request registers the prelude
+  /// `(lispkit cs)` with the LispKit context and creates the CS context.
+  public static func shared(in context: Context) throws -> CSContext {
+    try CSCoreEnvironment.registerPrelude(in: context)
     guard let native = try? context.libraries.lookup(CSNativeLibrary.self) else {
       throw RuntimeError.custom("error", "cannot load library (lispkit cs native)", [])
     }
-    self.printer = native.printer
-    self.printer.referencesEnabled = options.referencesEnabled
+    return try native.csContext()
   }
 
-  /// The CS printer used by `cs-write`, `cs-display` and `cs-string`. It is shared by all
-  /// CS contexts of the LispKit context, and configured by the options of the CS context
-  /// created last.
-  public let printer: CSPrinter
+  /// Creates the CS context owned by `native`; only `CSNativeLibrary` calls this.
+  internal init(native: CSNativeLibrary) throws {
+    self.context = native.context
+    self.core = try CSCoreEnvironment(context: native.context)
+    self.printer = native.printer
+  }
+
+  /// The evaluations in progress, innermost last: their environments and options
+  private var evaluations: [(env: Env, options: CSOptions)] = []
+
+  /// The environment of the innermost CS evaluation in progress; `cs-load` loads CS files
+  /// into it by default.
+  public var currentEnvironment: Env? {
+    return self.evaluations.last?.env
+  }
+
+  /// The options of the innermost CS evaluation in progress; `cs-load` parses CS files with
+  /// them.
+  public var currentOptions: CSOptions? {
+    return self.evaluations.last?.options
+  }
 
   /// Creates a new environment for CS programs, importing `libraries`.
   public func makeEnvironment(importing libraries: [[String]] = CSContext.defaultLibraries)
@@ -87,18 +114,20 @@ public final class CSContext {
   // MARK: - Parsing and translation
 
   /// Parses a CS program.
-  public func parse(program: String) -> CSParseResult {
+  public func parse(program: String, options: CSOptions = .program) -> CSParseResult {
     let parser = CSParser(source: program,
                           symbols: self.context.symbols,
-                          referencesEnabled: self.options.referencesEnabled)
+                          referencesEnabled: options.referencesEnabled)
     return parser.parseProgram()
   }
 
   /// Parses a single CS expression, e.g. a cell formula.
-  public func parse(formula: String) -> (expr: CSExpr?, diagnostics: [CSDiagnostic]) {
+  public func parse(formula: String,
+                    options: CSOptions = .formula) -> (expr: CSExpr?,
+                                                      diagnostics: [CSDiagnostic]) {
     let parser = CSParser(source: formula,
                           symbols: self.context.symbols,
-                          referencesEnabled: self.options.referencesEnabled)
+                          referencesEnabled: options.referencesEnabled)
     let (expr, diagnostics) = parser.parseFormula()
     return (expr, diagnostics)
   }
@@ -115,8 +144,9 @@ public final class CSContext {
 
   /// Compiles a CS program into LispKit expressions; throws the first error.
   public func compile(program: String,
-                      sourceId: UInt16 = SourceManager.consoleSourceId) throws -> [Expr] {
-    let (exprs, diagnostics) = self.translate(self.parse(program: program))
+                      sourceId: UInt16 = SourceManager.consoleSourceId,
+                      options: CSOptions = .program) throws -> [Expr] {
+    let (exprs, diagnostics) = self.translate(self.parse(program: program, options: options))
     if let error = diagnostics.first(where: { $0.isError }) {
       throw error.runtimeError(sourceId: sourceId)
     }
@@ -125,8 +155,9 @@ public final class CSContext {
 
   /// Compiles a CS formula into a LispKit expression; throws the first error.
   public func compile(formula: String,
-                      sourceId: UInt16 = SourceManager.consoleSourceId) throws -> Expr {
-    let (expr, parseDiagnostics) = self.parse(formula: formula)
+                      sourceId: UInt16 = SourceManager.consoleSourceId,
+                      options: CSOptions = .formula) throws -> Expr {
+    let (expr, parseDiagnostics) = self.parse(formula: formula, options: options)
     let diagnostics = CSDiagnostics()
     diagnostics.append(parseDiagnostics)
     var result = Expr.void
@@ -145,21 +176,19 @@ public final class CSContext {
   /// Syntax errors and uncaught runtime errors are thrown.
   public func eval(program: String,
                    sourceId: UInt16 = SourceManager.consoleSourceId,
+                   options: CSOptions = .program,
                    in env: Env) throws -> Expr {
-    let result = self.parse(program: program)
-    let (exprs, diagnostics) = self.translate(result)
-    if let error = diagnostics.first(where: { $0.isError }) {
-      throw error.runtimeError(sourceId: sourceId)
-    }
-    return try self.evaluate(exprs, in: env)
+    let exprs = try self.compile(program: program, sourceId: sourceId, options: options)
+    return try self.evaluate(exprs, in: env, options: options)
   }
 
   /// Evaluates a CS formula in `env`. Syntax errors and uncaught runtime errors are thrown.
   public func eval(formula: String,
                    sourceId: UInt16 = SourceManager.consoleSourceId,
+                   options: CSOptions = .formula,
                    in env: Env) throws -> Expr {
-    let expr = try self.compile(formula: formula, sourceId: sourceId)
-    return try self.evaluate([expr], in: env)
+    let expr = try self.compile(formula: formula, sourceId: sourceId, options: options)
+    return try self.evaluate([expr], in: env, options: options)
   }
 
   /// Evaluates the top-level expressions `exprs` one after the other and returns the value
@@ -171,9 +200,13 @@ public final class CSContext {
   /// result of the evaluation, where it could not be told apart from a value. This method
   /// stops at the uncaught exception instead, and turns a raised object that is not an error
   /// object into an error.
-  private func evaluate(_ exprs: [Expr], in env: Env) throws -> Expr {
+  private func evaluate(_ exprs: [Expr], in env: Env, options: CSOptions) throws -> Expr {
     guard let evaluator = self.context.evaluator else {
       throw RuntimeError.custom("error", "the LispKit context has no evaluator", [])
+    }
+    self.evaluations.append((env, options))
+    defer {
+      self.evaluations.removeLast()
     }
     let result = evaluator.execute { machine in
       var res = Expr.void

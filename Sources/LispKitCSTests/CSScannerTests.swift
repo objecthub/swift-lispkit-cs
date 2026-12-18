@@ -65,6 +65,35 @@ import LispKit
     #expect(diagnostics.first?.atEndOfInput == true)
   }
 
+  @Test func stringLineBreaks() {
+    // A string literal ends at the end of its line; the next line is scanned normally
+    for source in ["x := \"abc\ny", "x := \"abc\r\ny"] {
+      let (tokens, diagnostics) = scan(source)
+      #expect(diagnostics.count == 1)
+      #expect(diagnostics.first?.message.hasPrefix(
+        "unterminated string: a string literal cannot contain a line break") == true)
+      #expect(diagnostics.first?.pos == CSPosition(line: 1, column: 6))
+      #expect(diagnostics.first?.atEndOfInput == false)
+      #expect(tokens.map(\.lexeme) == ["x", ":=", "\"abc", "y"])
+    }
+    // A `\` before the line ending, optionally followed by spaces or tabs, continues the
+    // string on the next line; the whitespace around the line ending is dropped (R7RS)
+    for source in ["\"ab\\\n  cd\" x", "\"ab\\ \t\r\n \tcd\" x", "\"ab\\\ncd\" x"] {
+      let (tokens, diagnostics) = scan(source)
+      #expect(diagnostics.isEmpty)
+      #expect(tokenSummary(source) == "s:\"abcd\" id:x")
+      #expect(tokens.last?.pos.line == 2)
+    }
+    #expect(tokenSummary("\"a\\\\\" \"\\\\\\n\"") == "s:\"a\\\\\" s:\"\\\\\\n\"")
+    // A continuation at the end of the input is incomplete, e.g. in the REPL
+    let (_, diagnostics) = scan("\"ab\\\n")
+    #expect(diagnostics.count == 1)
+    #expect(diagnostics.first?.atEndOfInput == true)
+    // Other errors name the reason
+    let (_, escape) = scan("\"a\\qb\"")
+    #expect(escape.map(\.message) == ["invalid string literal: illegal escape sequence"])
+  }
+
   @Test func comments() {
     #expect(tokenSummary("a // comment\nb") == "id:a id:b")
     #expect(tokenSummary("a /* x /* nested */ y */ b") == "id:a id:b")

@@ -869,7 +869,7 @@ The prelude contains a printer that writes values in CS syntax (decided). Its gu
 - **Sub-expressions.** The printer adds parentheses where precedence requires them: an improper list whose car is itself an improper list prints as `(1 :: 2) :: 3`.
 - **Cell identifiers** are the one deliberate exception to the guiding rule: `A1` evaluates to the cell's value, not to its identifier. The short form is far more readable in REPL output and error messages; `cell-id(Data, 1, 1)` would be the readable alternative.
 - **Cycles.** Cyclic structures have no CS syntax (there are no datum labels). The printer marks a repeated container on the current path as `#<cycle>`.
-- **Configuration.** When spreadsheet references are enabled, reference-shaped symbols are written with backquotes (`` '`A1` ``), so the printer takes the same configuration as the parser.
+- **Reference-shaped symbols.** Symbols that are spreadsheet references when references are enabled are always written with backquotes (`` '`A1` ``, `` '`Self` ``), so that the written form reads back whether references are enabled or not. The printer therefore needs no configuration.
 
 ### [F10] Algebraic datatypes and `match` (decided)
 
@@ -1084,6 +1084,7 @@ Corner cases:
 | `current-sheet` | `Self` | host hook: the current sheet (F12) |
 | `cell-name`, `range-name`, `name->cell-id`, `name->cell-range` | — | cell and range names (F5) |
 | `inf`, `nan` | — | `+inf.0`, `+nan.0` |
+| `cs-load` | — | `cs-load(path [, env])` evaluates a CS file, like `load` for Scheme files; by default in the environment of the calling CS code |
 
 Everything else used by the mappings comes from existing LispKit libraries.
 
@@ -1123,7 +1124,10 @@ The third milestone (hardening of the core language) adds these points:
 - **User environment.** CS programs import `(lispkit cs)`, the public part of the prelude, instead of all of it (see the prelude section).
 - **Rest patterns (F10).** The rest of a list pattern, `[p, rest...]` or `[xs...]`, only matches a pair or the empty list, as the pattern table says ("a list"). The check takes constant time, so it does not detect an improper list whose end is further away. `h :: t` still matches any pair.
 - **Semantic errors.** Pattern variables that occur twice in a pattern, variants defined twice in a datatype, loop variables that occur twice in one for header (nested headers may shadow), and unknown time zones in date literals are errors. Every semantic error is reported once.
+- **Strings.** A string literal ends at the end of its line: an unclosed string is reported as "unterminated string" with a hint, instead of swallowing the following lines up to the next `"`. A `\` before the line ending continues the string on the next line; as in R7RS, the whitespace around the line ending is dropped (LispKit's reader keeps the whitespace on the next line and rejects whitespace before the line ending, so the scanner removes continuations before calling it). Other malformed strings name the reason, e.g. "invalid string literal: illegal escape sequence".
 - **Error recovery.** A statement that fails at its first token is skipped up to its end, so a stray `case` or `}` no longer causes a second error on the same line.
+- **Loading CS files.** `cs-load(path [, env])` evaluates a CS file and returns the value of its last top-level item (void if that is a definition or an import). It resolves `path` like `load` and appends `.cs` if needed. Without `env`, it evaluates the file in the environment of the CS code that calls it, e.g. the REPL's, so the definitions of the file become available there; `CSContext` keeps track of the environments of the evaluations in progress for this. As with `load`, every top-level item is compiled after the previous one was evaluated, `source-directory()` is the directory of the file, and loading ends with the first syntax error (reported with its position in the file) or uncaught exception.
+- **One CS context per LispKit context.** LispKit creates one instance of the native library `(lispkit cs native)` per LispKit context; it owns the CS context of that LispKit context and creates it on first request. Hosts get it with `CSContext.shared(in:)`, and `cs-load` uses the same object. The CS context refers to its LispKit context with `unowned`, as LispKit's own environments and libraries do. It neither bootstraps the LispKit context nor requires it to be bootstrapped: as for Scheme code, bootstrapping is the host's job, and only `try`/`catch` of errors raised by primitives depends on it. Whether spreadsheet references are enabled is an option of each call that parses code (`CSOptions`): programs default to no references and cell formulas to references, so one CS context serves both. `cs-load` parses a file with the options of the code that calls it.
 - **Tests.** Every mapping comment of Grammar.bnf has a golden test; the tour (without the table) evaluates end to end, and also line by line in the REPL; truncated and randomly mutated programs check that the parser terminates without crashing and reports errors at positions within the source.
 
 ## Open questions

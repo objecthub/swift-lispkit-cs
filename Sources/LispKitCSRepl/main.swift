@@ -35,6 +35,11 @@ final class CSReplTool: LispKitRepl {
   /// The environment in which CS code is evaluated
   private(set) var env: Env?
 
+  /// The options for parsing programs and input
+  private var options: CSOptions {
+    return CSOptions(referencesEnabled: self.references.wasSet)
+  }
+
   /// Libraries to import into the CS environment, in addition to the default ones
   private var libraries: [[String]] = []
 
@@ -78,8 +83,7 @@ final class CSReplTool: LispKitRepl {
       return false
     }
     do {
-      let cs = try CSContext(context: context,
-                             options: CSOptions(referencesEnabled: self.references.wasSet))
+      let cs = try CSContext.shared(in: context)
       self.cs = cs
       self.env = try cs.makeEnvironment(importing: CSContext.defaultLibraries + self.libraries)
     } catch let error as RuntimeError {
@@ -114,6 +118,7 @@ final class CSReplTool: LispKitRepl {
       let source = try String(contentsOf: url, encoding: .utf8)
       return try cs.eval(program: source,
                          sourceId: context.sources.obtainSourceId(for: url),
+                         options: self.options,
                          in: env)
     } catch let error as RuntimeError {
       return .error(error)
@@ -145,7 +150,7 @@ final class CSReplTool: LispKitRepl {
       return .false
     }
     do {
-      return try cs.eval(program: buffer, in: env)
+      return try cs.eval(program: buffer, options: self.options, in: env)
     } catch let error as RuntimeError {
       return .error(error)
     } catch {
@@ -174,7 +179,7 @@ final class CSReplTool: LispKitRepl {
     guard let context = self.context, let cs = self.cs, let env = self.env else {
       return false
     }
-    let repl = CSRepl(cs: cs, env: env)
+    let repl = CSRepl(cs: cs, env: env, options: self.options)
     let prompt = self.prompt.value ?? "cs> "
     let continuation = String(repeating: ".", count: max(prompt.count - 1, 1)) + " "
     defer {

@@ -19,7 +19,7 @@ import LispKit
   init() throws {
     let (context, delegate) = makeTestContext()
     self.delegate = delegate
-    self.cs = try CSContext(context: context)
+    self.cs = try CSContext.shared(in: context)
     self.env = try self.cs.makeEnvironment()
   }
 
@@ -338,6 +338,93 @@ import LispKit
       #expect(error.message.contains("expected"))
     } catch {
       Issue.record("unexpected error \(error)")
+    }
+  }
+
+  @Test func loading() throws {
+    let manager = FileManager.default
+    let dir = manager.temporaryDirectory.appendingPathComponent("cs-load-" + UUID().uuidString)
+    try manager.createDirectory(at: dir.appendingPathComponent("sub"),
+                                withIntermediateDirectories: true)
+    defer {
+      try? manager.removeItem(at: dir)
+    }
+    func write(_ name: String, _ text: String) throws {
+      try text.write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8)
+    }
+    try write("sub/lib.cs", """
+      import (srfi.1 only fold)
+      double(x) := x * 2
+      cs-load(path(source-directory(), "more"))
+      "loaded"
+      """)
+    try write("sub/more.cs", "triple(x) := 3 * x")
+    try write("defs.cs", "loaded-x := 1")
+    try write("other.cs", "loaded-y := 7")
+    try write("empty.cs", "")
+    try write("bad.cs", "a := 1\nb := (\n")
+    try write("throws.cs", "loaded-c := 1\nthrow ['oops, loaded-c]\nloaded-d := 2")
+    let p = dir.path
+    // Definitions and imports of the loaded file are visible in the caller's environment;
+    // `source-directory()` is the directory of the loaded file
+    #expect(try run("cs-load(\"\(p)/sub/lib.cs\")") == "\"loaded\"")
+    #expect(try run("[double(21), triple(2), fold(`+`, 0, [1, 2])]") == "(42 6 3)")
+    // `.cs` is optional; a file ending with a definition, or an empty file, returns void
+    #expect(try run("cs-load(\"\(p)/defs\")") == "#<void>")
+    #expect(try run("loaded-x") == "1")
+    #expect(try run("cs-load(\"\(p)/empty\")") == "#<void>")
+    // An explicit environment
+    #expect(try run("e := environment('(lispkit base))\ncs-load(\"\(p)/other\", e)\n" +
+                    "eval('`loaded-y`, e)") == "7")
+    #expect(fails("loaded-y"))
+    // An uncaught exception ends the loading
+    #expect(try run("try cs-load(\"\(p)/throws\") catch e => e") == "(oops 1)")
+    #expect(try run("loaded-c") == "1")
+    #expect(fails("loaded-d"))
+    // Syntax errors are reported with their position in the loaded file
+    do {
+      _ = try self.cs.eval(program: "cs-load(\"\(p)/bad\")", in: self.env)
+      Issue.record("expected a syntax error")
+    } catch let error as RuntimeError {
+      #expect(error.pos.line == 3)
+      #expect(error.message.contains("expected an expression"))
+      #expect(self.cs.printableDescription(of: error).contains("bad.cs"))
+    }
+    #expect(fails("a"))
+    // Missing files
+    do {
+      _ = try self.cs.eval(program: "cs-load(\"\(p)/missing\")", in: self.env)
+      Issue.record("expected an error")
+    } catch let error as RuntimeError {
+      #expect(self.cs.printableDescription(of: error)
+                .hasPrefix("[error] cs-load: cannot find file \"\(p)/missing\""))
+    }
+  }
+
+  /// There is one CS context per LispKit context; references are enabled per call.
+  @Test func sharedContextAndOptions() throws {
+    #expect(try CSContext.shared(in: self.cs.context) === self.cs)
+    // In programs, `A1` is an identifier by default; in formulas, it is a reference (and
+    // references are not supported by this host)
+    #expect(try run("A1 := 3\nA1 + 1") == "4")
+    #expect(try self.cs.eval(formula: "A1 + 1", options: .program, in: self.env)
+              .description == "4")
+    #expect(throws: RuntimeError.self) {
+      try self.cs.eval(formula: "A1 + 1", in: self.env)
+    }
+    #expect(throws: RuntimeError.self) {
+      try self.cs.eval(program: "A1 + 1", options: .formula, in: self.env)
+    }
+    // `cs-load` parses a file with the options of the code that loads it
+    let file = FileManager.default.temporaryDirectory
+      .appendingPathComponent("cs-options-" + UUID().uuidString + ".cs")
+    try "A1 * 2".write(to: file, atomically: true, encoding: .utf8)
+    defer {
+      try? FileManager.default.removeItem(at: file)
+    }
+    #expect(try run("cs-load(\"\(file.path)\")") == "6")
+    #expect(throws: RuntimeError.self) {
+      try self.cs.eval(formula: "cs-load(\"\(file.path)\")", in: self.env)
     }
   }
 

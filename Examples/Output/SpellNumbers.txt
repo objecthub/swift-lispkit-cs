@@ -1,0 +1,12 @@
+0: zero
+7: seven
+13: thirteen
+42: forty-two
+-85: minus eighty-five
+100: one hundred
+999: nine hundred and ninety-nine
+1001: one thousand, one
+20260: twenty thousand, two hundred and sixty
+4377901047: four billion, three hundred and seventy-seven million, nine hundred and one thousand, forty-seven
+18446744073709551616: eighteen quintillion, four hundred and forty-six quadrillion, seven hundred and forty-four trillion, seventy-three billion, seven hundred and nine million, five hundred and fifty-one thousand, six hundred and sixteen
+error: number too big: 10000000000000000000000000000000000000000

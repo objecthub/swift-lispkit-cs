@@ -43,11 +43,18 @@ public final class CSRepl {
   /// The source id used for positions in error messages
   public let sourceId: UInt16
 
+  /// The options for parsing input, e.g. whether spreadsheet references are enabled
+  public let options: CSOptions
+
   /// The lines entered so far for incomplete input
   public private(set) var pending: String = ""
 
-  public init(cs: CSContext, env: Env, sourceId: UInt16 = SourceManager.consoleSourceId) {
+  public init(cs: CSContext,
+              env: Env,
+              sourceId: UInt16 = SourceManager.consoleSourceId,
+              options: CSOptions = .program) {
     self.cs = cs
+    self.options = options
     self.env = env
     self.sourceId = sourceId
   }
@@ -60,7 +67,7 @@ public final class CSRepl {
   /// Enters `line` and evaluates the input once it is complete.
   public func evaluate(line: String) -> CSReplResult {
     let input = self.pending.isEmpty ? line : self.pending + "\n" + line
-    let parsed = self.cs.parse(program: input)
+    let parsed = self.cs.parse(program: input, options: self.options)
     let blank = line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     if parsed.isIncomplete && !blank {
       self.pending = input
@@ -75,7 +82,10 @@ public final class CSRepl {
       }.joined(separator: "\n"))
     }
     do {
-      let result = try self.cs.eval(program: input, sourceId: self.sourceId, in: self.env)
+      let result = try self.cs.eval(program: input,
+                                    sourceId: self.sourceId,
+                                    options: self.options,
+                                    in: self.env)
       // Definitions and imports print nothing, like a void result
       switch parsed.statements.last {
         case .none, .definition(_), .importDecl(_, _):

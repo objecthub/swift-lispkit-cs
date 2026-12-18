@@ -1,0 +1,18 @@
+tree1: [1, 4, 19, 21, 39, 41, 78, 99], size 8, height 4, root 21
+tree1 is a subset of tree2: true
+tree1 is a subset of tree3: false
+sizes: [8, 9, 8]
+tree3 is a leaf: false
+the smallest element is a leaf: yes, 1
+
+        99
+    78
+            50
+        41
+39
+        19
+    4
+        1
+
+Node(2, Node(1, Empty(), Empty(), 1), Node(3, Empty(), Empty(), 1), 2)
+1000 ascending insertions: size 1000, height 10

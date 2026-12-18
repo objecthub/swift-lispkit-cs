@@ -1,0 +1,109 @@
+
+// Literals
+42, -7, 1/3, 2.5e3                  [42, -7, 1/3, 2500.0]
+#xFF, #b101, #e1.5, 2i              [255, 5, 3/2, 2i]
+true, false, #\a, #\space           [true, false, #\a, #\space]
+"tab:\t, quote:\""                  "tab:\t, quote:\""
+"a long \ (line break) string"      "a long string"
+'symbol, '`hello world`             ['symbol, '`hello world`]
+'(1 (2 . 3) "s" #(4))               [1, 2 :: 3, "s", #[4]]
+#date[2026-07-04T12:30Z]            #date[2026-07-04T12:30Z]
+{}                                  {}
+
+// Operators
+1 + 2 * 3 - 4 / 8                   13/2
+2 ^ 10, 2 ** 0.5                    [1024, 1.4142135623730951]
+7 % 3, -7 mod 3, -7 rem 3           [1, 2, -1]
+6 × 7 ÷ 2 − 1                       20
+1 < 2 <= 2 < 3                      true
+"apple" < "banana"                  true
+1 == 1.0, 1 != 2, 1 ≠ 1             [true, true, false]
+true && false || true               true
+not true or false and true          false
+¬true ∨ (1 ≤ 2 ∧ 3 ≥ 4)             false
+1 && "deciding operand"             "deciding operand"
+1 :: 2 :: [3]                       [1, 2, 3]
+1 :: 2                              1 :: 2
+[1, 2] & [3], "a" & 1 & true        [[1, 2, 3], "a1true"]
+
+// Definitions
+answer, square(answer)              [42, 1764]
+greet("Ann")                        "Hello, Ann!"
+greet("Bob", "Hi", "?")             "Hi, Bob?"
+count-args(1, 2, 3)                 3
+(quotient, remainder)               [3, 2]
+`in`                                "a keyword as a variable name"
+
+// Functions
+add(1, 2), inc(1), thunk()          [3, 2, "called"]
+list-of(1, 2, 3)                    [1, 2, 3]
+map(x => x * 10, [1, 2, 3])         [10, 20, 30]
+fold(`+`, 0, [1, 2, 3])             6
+s1-first([1, 2, 3]), s1-last(...)   [1, 3]
+add(xs...), list-of(1, xs..., 5)    [7, [1, 3, 4, 5]]
+compose(inc, square)(3)             10
+counter() after one call            2
+
+// Control flow
+[sign(-5), sign(0), sign(5)]        [-1, 0, 1]
+if false then 1                     {}
+let a := 2, b := a * 3 in a + b     8
+{ a := 1; b := a + 1; a + b }       3
+{ x := 1; y := x; x = 5; z := x; [x, y, z] }  [5, 1, 5]
+n after while                       128
+weekday('sun), weekday('mon)        ["weekend", "workday"]
+
+// For loops
+for x in [1, 2, 3]                  [1, 2, 3]
+for c in "abc"                      [#\a, #\b, #\c]
+for i from 1 to 10 by 3             [1, 4, 7, 10]
+for i from 0, x in ['a, 'b, 'c]     [[0, 'a], [1, 'b], [2, 'c]]
+for x in [5, 3, 8, 1] until x == 8  [5, 3]
+for (k, v) in [a: 1]                [['a, 1]]
+... unless stop do ... stop()       [1, 2, 3]
+
+// Collections
+ys[1], v[2]                         [20, 3]
+v after v[0] = 100                  #[100, 2, 3]
+#[1] & #[2, 3]                      #[1, 2, 3]
+#u8[1, 2, 255]                      #u8[1, 2, 255]
+[0, ys..., 40]                      [0, 10, 20, 30, 40]
+m.name, m[2], m["key"]              ["Ada", "two", 'value]
+m after m.year = 1816               [2: "two", "key": 'value, name: "Ada", year: 1816]
+[:]                                 [:]
+
+// Comprehensions
+[x * x for x in [1, 2, 3, 4] if even?(x)]  [4, 16]
+[[x, y] for x in [1, 2] for y in "ab"]  [[1, #\a], [1, #\b], [2, #\a], [2, #\b]]
+[xs... for xs in [[1, 2], [3]]]     [1, 2, 3]
+#[i for i from 1 to 5]              #[1, 2, 3, 4, 5]
+[(x): x * x for x in [1, 2, 3]]     [1: 1, 2: 4, 3: 9]
+list->string(char-upcase(c) for c in "cs")  "CS"
+
+// Records and datatypes
+p := Point3D(1, 2, 3); p.y = 20     Point3D(1, 20, 3)
+p.x + p.y + p.z                     24
+Point?(p), Point3D?(Point(1, 2))    [true, false]
+area(shapes)                        10
+Rect(2, 3).width                    2
+Circle(-1)                          "rejected by the invariant"
+
+// Pattern matching
+describe([])                        "empty list"
+describe([7])                       "one element: 7"
+describe([1, 1, 2, 3])              "starts with a pair of 1, then [2, 3]"
+describe(0)                         "zero"
+describe(-1)                        "minus one"
+describe("yes")                     "affirmative"
+describe(42)                        "the answer"
+describe(Point(5, 6))               "a point with x = 5: Point(5, 6)"
+describe(1 :: 2)                    "a list or pair starting with 1"
+describe(#\x)                       "something else: #\\x"
+
+// Errors
+try 1 / 0 catch e => ...            "caught: division by zero"
+try throw 'oops catch e => e        'oops
+catch e if number?(e) => ...        "code 404"
+try 1 finally cleaned-up = true     1
+cleaned-up                          true
+error("bad $0", 42)                 "bad 42"

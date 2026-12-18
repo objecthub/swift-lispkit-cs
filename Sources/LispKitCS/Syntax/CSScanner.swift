@@ -680,29 +680,75 @@ public final class CSScanner {
     return expr
   }
 
+  /// Returns the message of the lexical error that LispKit's reader reports for `str`.
+  private func lexicalError(_ str: String) -> String {
+    let parser = LispKit.Parser(symbols: self.symbols, input: TextInput(string: str))
+    do {
+      _ = try parser.parse()
+    } catch let error as RuntimeError {
+      if case .lexical(let lexicalError) = error.descriptor {
+        return lexicalError.message
+      }
+    } catch {}
+    return "malformed string literal"
+  }
+
   // MARK: - Strings, characters and hash literals
 
+  /// Scans a string literal. A string literal ends at the end of its line: LispKit's reader
+  /// does not accept line breaks in strings, and stopping there keeps a missing closing
+  /// quote from swallowing the following lines. As in R7RS, a `\` followed by intraline
+  /// whitespace, a line ending and more intraline whitespace continues the string on the
+  /// next line and contributes nothing to it. The scanner removes such continuations
+  /// before LispKit's reader converts the literal, since that reader keeps the whitespace
+  /// at the start of the next line and rejects whitespace before the line ending.
   private func scanString(start: Int, pos: CSPosition) -> CSToken {
     self.advance()
+    var literal = String.UnicodeScalarView()
+    literal.append("\"")
     while true {
       guard let ch = self.peek() else {
         self.diagnostics.error("unterminated string", at: pos, atEndOfInput: true)
         return self.makeToken(.error, self.text(from: start), from: start, pos)
       }
+      if ch == "\n" || ch == "\r" {
+        return self.errorToken("unterminated string: a string literal cannot contain a " +
+                               "line break; write `\\n` for a line break, or end the " +
+                               "line with `\\` to continue the string on the next line",
+                               from: start, pos)
+      }
       self.advance()
       if ch == "\\" {
-        if self.peek() != nil {
-          self.advance()
+        var k = 0
+        while let c = self.peek(k), c == " " || c == "\t" {
+          k += 1
         }
-      } else if ch == "\"" {
-        break
+        if let c = self.peek(k), c == "\n" || c == "\r" {
+          // Line continuation: skip the whitespace around the line ending
+          self.advance(k + (c == "\r" && self.peek(k + 1) == "\n" ? 2 : 1))
+          while let c = self.peek(), c == " " || c == "\t" {
+            self.advance()
+          }
+        } else if let next = self.peek() {
+          literal.append(ch)
+          literal.append(next)
+          self.advance()
+        } else {
+          literal.append(ch)
+        }
+      } else {
+        literal.append(ch)
+        if ch == "\"" {
+          break
+        }
       }
     }
-    let lexeme = self.text(from: start)
-    guard let value = self.readDatum(lexeme), case .string(_) = value else {
-      return self.errorToken("invalid string literal", from: start, pos)
+    let content = String(literal)
+    guard let value = self.readDatum(content), case .string(_) = value else {
+      return self.errorToken("invalid string literal: " + self.lexicalError(content),
+                             from: start, pos)
     }
-    var token = self.makeToken(.string, lexeme, from: start, pos)
+    var token = self.makeToken(.string, self.text(from: start), from: start, pos)
     token.value = value
     return token
   }

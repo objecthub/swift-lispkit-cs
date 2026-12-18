@@ -369,6 +369,19 @@ prefixed-number       = <a `number` (Part 1.1) whose `prefix-R` is not empty>
 ;;
 ;; `character`, `string` and `boolean` have the R7RS syntax of Part 1.1. In addition, the
 ;; keywords `true` and `false` denote the booleans [L9].
+;;
+;; Unlike R7RS, a `string` cannot contain a line ending: a string literal that is not
+;; closed before the end of its line is an error ("unterminated string"), which keeps a
+;; missing `"` from swallowing the following lines. Line breaks are written `\n`. A long
+;; string continues on the next line with the R7RS escape `\` intraline-whitespace*
+;; line-ending intraline-whitespace*, which contributes nothing to the string:
+;;
+;;   "a long \
+;;    string"                                  "a long string"
+;;
+;; (LispKit's reader also rejects line endings in strings, but it keeps the whitespace at
+;; the start of the continued line and rejects whitespace before the line ending. CS
+;; follows R7RS here; strings inside embedded s-expressions are read by LispKit.)
 
 ;; -----------------------------------------------------------------------------------------
 ;; Date literals [F13]

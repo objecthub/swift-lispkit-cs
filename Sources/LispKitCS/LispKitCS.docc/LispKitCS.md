@@ -24,22 +24,32 @@ size(t) := match t {
 The syntax is specified in `Grammar.bnf`; `Documentation/GrammarReview.md` explains the
 design decisions.
 
-Use ``CSContext`` to parse and evaluate CS code on top of a LispKit `Context`:
+Use ``CSContext`` to parse and evaluate CS code on top of a LispKit `Context`. There is one
+CS context per LispKit context: the LispKit context owns it, and ``CSContext/shared(in:)``
+returns it, creating it on first request.
 
 ```swift
 let context = LispKitContext(delegate: delegate)
-let cs = try CSContext(context: context)
+try context.bootstrap()
+let cs = try CSContext.shared(in: context)
 let env = try cs.makeEnvironment()
 let result = try cs.eval(program: "fib(n) := ...\nfib(20)", in: env)
+let total = try cs.eval(formula: "sum(A1:A10)", in: env)
 ```
+
+Whether spreadsheet references (`A1`, `B2:C5`, `Self`) are recognized is decided for each
+piece of code with ``CSOptions``: programs are parsed without references by default
+(``CSOptions/program``) and cell formulas with references (``CSOptions/formula``), so
+the same CS context serves both.
 
 Parsing never throws: ``CSContext/parse(program:)`` returns the syntax tree together with
 all diagnostics, and ``CSParseResult/isIncomplete`` tells a REPL that the input ended in the
 middle of a construct. The `compile` and `eval` methods throw the first error as a LispKit
 `RuntimeError`; ``CSContext/printableDescription(of:)`` formats it with a call trace that
-leaves out the frames that only exist because of how CS code is evaluated. `CSContext`
-bootstraps the LispKit context unless the host has done so, since `try`/`catch` only
-catches errors raised by primitives in a bootstrapped context.
+leaves out the frames that only exist because of how CS code is evaluated. As for Scheme
+code, bootstrapping the LispKit context is the host's job: `try`/`catch` only catches
+errors raised by primitives such as `1 / 0` in a bootstrapped context. The order in which
+the context is bootstrapped and its CS context is created does not matter.
 
 ``CSRepl`` implements the logic of a CS read-eval-print loop on top of these: it collects
 lines until the input is complete, evaluates it and returns the result written by
@@ -49,7 +59,9 @@ Names introduced by the translation are qualified with the CS core environment
 (``CSCoreEnvironment``), so user definitions such as `list := 5` never change the meaning
 of CS syntax. The runtime support lives in the Scheme library `(lispkit cs runtime)`, which
 is shipped with this framework; CS programs import its public part, `(lispkit cs)`, by
-default.
+default. Its procedure `cs-load(path)` loads a CS file into the environment of the CS
+code that calls it (``CSContext/currentEnvironment``), and parses it with the options of
+that code (``CSContext/currentOptions``).
 
 ## Topics
 

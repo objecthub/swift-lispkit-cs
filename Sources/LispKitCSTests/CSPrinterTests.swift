@@ -18,7 +18,7 @@ import LispKit
   init() throws {
     let (context, delegate) = makeTestContext()
     self.delegate = delegate
-    self.cs = try CSContext(context: context)
+    self.cs = try CSContext.shared(in: context)
     self.env = try self.cs.makeEnvironment()
   }
 
@@ -79,13 +79,18 @@ import LispKit
     #expect(try write("'`a.b`") == "'`a.b`")
     #expect(try write("'`a\\`b`") == "'`a\\`b`")
     #expect(try write("'a-b?") == "'a-b?")
-    #expect(try write("'A1") == "'A1")
+    #expect(try write("'A1") == "'`A1`")
   }
 
   @Test func referenceShapedSymbols() throws {
-    let printer = CSPrinter(symbols: self.cs.context.symbols, referencesEnabled: true)
-    #expect(printer.write(.symbol(self.cs.context.symbols.intern("A1"))) == "'`A1`")
+    // Names that are references when references are enabled are written with backquotes,
+    // so that the written form reads back with and without references
+    let printer = CSPrinter(symbols: self.cs.context.symbols)
+    for name in ["A1", "$B$3", "B*", "*3", "Self"] {
+      #expect(printer.write(.symbol(self.cs.context.symbols.intern(name))) == "'`\(name)`")
+    }
     #expect(printer.write(.symbol(self.cs.context.symbols.intern("total"))) == "'total")
+    #expect(printer.write(.symbol(self.cs.context.symbols.intern("A1x"))) == "'A1x")
   }
 
   @Test func lists() throws {

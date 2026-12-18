@@ -66,6 +66,7 @@
         { "path": "CSEvalTests.swift", "target-membership": [ "LispKitCSTests/compile-sources" ] },
         { "path": "CSPrinterTests.swift", "target-membership": [ "LispKitCSTests/compile-sources" ] },
         { "path": "CSRobustnessTests.swift", "target-membership": [ "LispKitCSTests/compile-sources" ] },
+        { "path": "CSExamplesTests.swift", "target-membership": [ "LispKitCSTests/compile-sources" ] },
       ],
     }, {
       "kind": "group",

@@ -1,0 +1,33 @@
+68 words, 44 different ones
+
+a           ####### 7
+and         ### 3
+cells       ### 3
+formula     ### 3
+formulas    ### 3
+of          ### 3
+cell        ## 2
+every       ## 2
+is          ## 2
+on          ## 2
+
+short words: 25, medium: 29, long: 14
+longest words: ["spreadsheet"]
+vowels: 115, consonants: 184
+words starting with a vowel: ["a", "is", "of", "every", "or", "and", "its", "other", "on", "it", "again", "are", "instant", "even"]
+
+A: ["a", "again", "and", "are"]
+C: ["cell", "cells", "changes", "computed", "computes"]
+D: ["depend", "depends"]
+E: ["even", "every"]
+F: ["feel", "for", "formula", "formulas", "from"]
+G: ["good", "grid"]
+H: ["holds"]
+I: ["instant", "is", "it", "its"]
+L: ["large"]
+M: ["makes", "many"]
+O: ["of", "on", "or", "other"]
+S: ["sheets", "so", "spreadsheet"]
+T: ["that", "the", "this", "those", "thousands"]
+V: ["value", "values"]
+W: ["when", "with"]
