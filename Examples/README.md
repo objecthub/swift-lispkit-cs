@@ -7,37 +7,37 @@ syntax. Each file starts with a comment that lists the features it shows.
 
 | Program | Description | Origin |
 |---|---|---|
-| [Tour.cs](Tour.cs) | A walk through the CS syntax, section by section | new |
-| [Queens.cs](Queens.cs) | Solutions of the n-queens problem | `Queens.scm` |
-| [EditDistance.cs](EditDistance.cs) | Levenshtein distance and spelling suggestions | `EditDistance.scm` |
-| [SpellNumbers.cs](SpellNumbers.cs) | Integers spelled out in English words | `SpellNumbers.scm` |
-| [Pi.cs](Pi.cs) | Digits of pi with a spigot algorithm | `Pi.scm` |
-| [TopologicalSort.cs](TopologicalSort.cs) | Topological sorting with cycle detection | `Topological.scm` |
-| [AvlTrees.cs](AvlTrees.cs) | Balanced binary search trees as an algebraic datatype | `AvlTrees.scm` |
-| [Coroutines.cs](Coroutines.cs) | Cooperative threads with continuations | `Coroutines.scm` |
-| [Calculator.cs](Calculator.cs) | A parser, evaluator, differentiator and simplifier for formulas | new |
-| [Numbers.cs](Numbers.cs) | Primes, perfect numbers, Collatz sequences, the numeric tower | new |
-| [BankAccounts.cs](BankAccounts.cs) | Records, inheritance, exceptions and dates in a small bank | new |
-| [WordFrequency.cs](WordFrequency.cs) | Word counts, a bar chart and an index of a text | new |
+| [Tour.lcs](Tour.lcs) | A walk through the CS syntax, section by section | new |
+| [Queens.lcs](Queens.lcs) | Solutions of the n-queens problem | `Queens.scm` |
+| [EditDistance.lcs](EditDistance.lcs) | Levenshtein distance and spelling suggestions | `EditDistance.scm` |
+| [SpellNumbers.lcs](SpellNumbers.lcs) | Integers spelled out in English words | `SpellNumbers.scm` |
+| [Pi.lcs](Pi.lcs) | Digits of pi with a spigot algorithm | `Pi.scm` |
+| [TopologicalSort.lcs](TopologicalSort.lcs) | Topological sorting with cycle detection | `Topological.scm` |
+| [AvlTrees.lcs](AvlTrees.lcs) | Balanced binary search trees as an algebraic datatype | `AvlTrees.scm` |
+| [Coroutines.lcs](Coroutines.lcs) | Cooperative threads with continuations | `Coroutines.scm` |
+| [Calculator.lcs](Calculator.lcs) | A parser, evaluator, differentiator and simplifier for formulas | new |
+| [Numbers.lcs](Numbers.lcs) | Primes, perfect numbers, Collatz sequences, the numeric tower | new |
+| [BankAccounts.lcs](BankAccounts.lcs) | Records, inheritance, exceptions and dates in a small bank | new |
+| [WordFrequency.lcs](WordFrequency.lcs) | Word counts, a bar chart and an index of a text | new |
 
 ## Running the examples
 
 Build the REPL as described in the main [README](../README.md) and pass a program to it:
 
 ```bash
-build/Build/Products/Debug/lispkit-cs Examples/Queens.cs
+build/Build/Products/Debug/lispkit-cs Examples/Queens.lcs
 ```
 
 To use the definitions of a program interactively, load it in the REPL with
-`cs-load("Examples/AvlTrees.cs")` (the `.cs` may be omitted), or start the REPL with
-`-p Examples/AvlTrees.cs`.
+`cs-load("Examples/AvlTrees.lcs")` (the `.lcs` may be omitted), or start the REPL with
+`-p Examples/AvlTrees.lcs`.
 
 The expected output of every program is in [Output](Output). The test suite
 `CSExamplesTests` runs all programs and compares their output with these files. After
 changing an example, update its output with:
 
 ```bash
-build/Build/Products/Debug/lispkit-cs Examples/Queens.cs > Examples/Output/Queens.txt
+build/Build/Products/Debug/lispkit-cs Examples/Queens.lcs > Examples/Output/Queens.txt
 ```
 
 ## Notes

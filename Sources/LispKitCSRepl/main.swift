@@ -19,7 +19,7 @@ import LispKitTools
 /// - Input is read until it forms a complete CS statement; an empty line ends incomplete
 ///   input.
 /// - Results are printed in CS syntax; definitions and void print nothing.
-/// - Programs (`lispkit-cs program.cs arg ...`) and preludes (`-p prelude.cs`) are CS files.
+/// - Programs (`lispkit-cs program.lcs arg ...`) and preludes (`-p prelude.lcs`) are CS files.
 /// - Libraries imported with `-i` are imported into the CS environment.
 ///
 /// `--references` enables spreadsheet references (`A1`, `B2:C5`).

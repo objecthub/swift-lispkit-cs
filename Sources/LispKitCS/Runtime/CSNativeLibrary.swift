@@ -88,7 +88,7 @@ public final class CSNativeLibrary: NativeLibrary {
   /// `cs-load(path [, env])` evaluates the CS program in file `path` in environment `env`
   /// and returns the value of its last top-level item, or void if that item is a
   /// definition or an import. A relative path is resolved against the current directory;
-  /// if there is no such file, `.cs` is appended. Without `env`, the program is evaluated in
+  /// if there is no such file, `.lcs` is appended. Without `env`, the program is evaluated in
   /// the environment of the CS code that calls `cs-load` (e.g. the environment of the
   /// REPL), and outside of CS code in LispKit's interaction environment, like `load`. The
   /// file is parsed with the options of the calling CS code, so spreadsheet references are
@@ -144,9 +144,10 @@ public final class CSNativeLibrary: NativeLibrary {
   private func resolve(_ path: String) -> String {
     let fileHandler = self.context.fileHandler
     let directory = self.context.evaluator.currentDirectoryPath
-    if !fileHandler.isFile(atPath: path, relativeTo: directory) && !path.hasSuffix(".cs") &&
-       fileHandler.isFile(atPath: path + ".cs", relativeTo: directory) {
-      return fileHandler.path(path + ".cs", relativeTo: directory)
+    let suffix = "." + CSContext.fileExtension
+    if !fileHandler.isFile(atPath: path, relativeTo: directory) && !path.hasSuffix(suffix) &&
+       fileHandler.isFile(atPath: path + suffix, relativeTo: directory) {
+      return fileHandler.path(path + suffix, relativeTo: directory)
     }
     return fileHandler.path(path, relativeTo: directory)
   }

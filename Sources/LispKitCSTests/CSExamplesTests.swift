@@ -21,10 +21,12 @@ import LispKit
     .deletingLastPathComponent()
     .appendingPathComponent("Examples")
 
-  /// The names of all example programs, without the `.cs` extension
+  /// The names of all example programs, without the `.lcs` extension
   static let examples: [String] = {
     let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-    return files.filter { $0.hasSuffix(".cs") }.map { String($0.dropLast(3)) }.sorted()
+    let suffix = "." + CSContext.fileExtension
+    return files.filter { $0.hasSuffix(suffix) }.map { String($0.dropLast(suffix.count)) }
+                .sorted()
   }()
 
   @Test func examplesExist() {
@@ -34,9 +36,10 @@ import LispKit
   /// Every example gets its own context, so the examples can run in parallel.
   @Test(arguments: CSExamplesTests.examples)
   func example(_ name: String) throws {
-    let source = try String(
-      contentsOf: CSExamplesTests.directory.appendingPathComponent(name + ".cs"),
-      encoding: .utf8)
+    let file = CSExamplesTests.directory
+      .appendingPathComponent(name)
+      .appendingPathExtension(CSContext.fileExtension)
+    let source = try String(contentsOf: file, encoding: .utf8)
     let expected = try String(
       contentsOf: CSExamplesTests.directory.appendingPathComponent("Output/" + name + ".txt"),
       encoding: .utf8)

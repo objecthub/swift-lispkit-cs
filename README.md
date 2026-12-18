@@ -108,10 +108,11 @@ cs> f(41)
 
 Results are printed in CS syntax; definitions print nothing. Input continues on the next
 line while it is incomplete, and an empty line ends it. Ctrl-D or `exit()` leaves the
-REPL. `lispkit-cs program.cs arg ...` runs a program, `-p prelude.cs` runs a CS file
-before the REPL starts, `cs-load("file.cs")` loads a CS file from within the REPL or a
-program, `-i "lispkit json"` imports a library, and `--references` enables
-spreadsheet references; `-h` lists all flags. As in LispKit's REPL, code is evaluated in
+REPL. CS programs are stored in files with the extension `.lcs` ("LispKit with conventional
+syntax"); `.cs` would make editors treat them as C# code. `lispkit-cs program.lcs arg ...`
+runs a program, `-p prelude.lcs` runs a CS file before the REPL starts, `cs-load("file.lcs")`
+loads a CS file from within the REPL or a program, `-i "lispkit json"` imports a library,
+and `--references` enables spreadsheet references; `-h` lists all flags. As in LispKit's REPL, code is evaluated in
 LispKit's interaction environment, so Scheme files loaded with `load("file.scm")` define
 names that CS code can use. The REPL imports `(lispkit base)` and `(lispkit date-time)`;
 with `--r7rs`, it imports `(scheme base)` instead. Line editing needs a terminal whose `TERM`
@@ -121,10 +122,10 @@ is set, and is not available in Xcode's console.
 
 The directory [Examples](Examples) contains example programs written in LispKit CS:
 ports of LispKit's own examples and new programs that together cover the CS syntax,
-starting with a guided [tour](Examples/Tour.cs).
+starting with a guided [tour](Examples/Tour.lcs).
 
 ```bash
-build/Build/Products/Debug/lispkit-cs Examples/Tour.cs
+build/Build/Products/Debug/lispkit-cs Examples/Tour.lcs
 ```
 
 ## Using LispKitCS in an app

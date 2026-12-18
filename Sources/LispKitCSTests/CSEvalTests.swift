@@ -352,24 +352,24 @@ import LispKit
     func write(_ name: String, _ text: String) throws {
       try text.write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8)
     }
-    try write("sub/lib.cs", """
+    try write("sub/lib.lcs", """
       import (srfi.1 only fold)
       double(x) := x * 2
       cs-load(path(source-directory(), "more"))
       "loaded"
       """)
-    try write("sub/more.cs", "triple(x) := 3 * x")
-    try write("defs.cs", "loaded-x := 1")
-    try write("other.cs", "loaded-y := 7")
-    try write("empty.cs", "")
-    try write("bad.cs", "a := 1\nb := (\n")
-    try write("throws.cs", "loaded-c := 1\nthrow ['oops, loaded-c]\nloaded-d := 2")
+    try write("sub/more.lcs", "triple(x) := 3 * x")
+    try write("defs.lcs", "loaded-x := 1")
+    try write("other.lcs", "loaded-y := 7")
+    try write("empty.lcs", "")
+    try write("bad.lcs", "a := 1\nb := (\n")
+    try write("throws.lcs", "loaded-c := 1\nthrow ['oops, loaded-c]\nloaded-d := 2")
     let p = dir.path
     // Definitions and imports of the loaded file are visible in the caller's environment;
     // `source-directory()` is the directory of the loaded file
-    #expect(try run("cs-load(\"\(p)/sub/lib.cs\")") == "\"loaded\"")
+    #expect(try run("cs-load(\"\(p)/sub/lib.lcs\")") == "\"loaded\"")
     #expect(try run("[double(21), triple(2), fold(`+`, 0, [1, 2])]") == "(42 6 3)")
-    // `.cs` is optional; a file ending with a definition, or an empty file, returns void
+    // `.lcs` is optional; a file ending with a definition, or an empty file, returns void
     #expect(try run("cs-load(\"\(p)/defs\")") == "#<void>")
     #expect(try run("loaded-x") == "1")
     #expect(try run("cs-load(\"\(p)/empty\")") == "#<void>")
@@ -388,7 +388,7 @@ import LispKit
     } catch let error as RuntimeError {
       #expect(error.pos.line == 3)
       #expect(error.message.contains("expected an expression"))
-      #expect(self.cs.printableDescription(of: error).contains("bad.cs"))
+      #expect(self.cs.printableDescription(of: error).contains("bad.lcs"))
     }
     #expect(fails("a"))
     // Missing files
@@ -417,7 +417,7 @@ import LispKit
     }
     // `cs-load` parses a file with the options of the code that loads it
     let file = FileManager.default.temporaryDirectory
-      .appendingPathComponent("cs-options-" + UUID().uuidString + ".cs")
+      .appendingPathComponent("cs-options-" + UUID().uuidString + ".lcs")
     try "A1 * 2".write(to: file, atomically: true, encoding: .utf8)
     defer {
       try? FileManager.default.removeItem(at: file)

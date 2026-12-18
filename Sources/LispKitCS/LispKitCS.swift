@@ -58,6 +58,10 @@ public final class CSContext {
   /// The CS printer used by `cs-write`, `cs-display` and `cs-string`
   public let printer: CSPrinter
 
+  /// The filename extension of files with CS programs, e.g. `Tour.lcs` ("LispKit with
+  /// conventional syntax"). `cs-load` appends it to paths of files that do not exist.
+  public static let fileExtension = "lcs"
+
   /// The library that CS code needs in its environment: `(lispkit cs)`. The translation
   /// of CS syntax refers only to the CS core environment, so CS code needs no other library;
   /// which procedures it can call by name is chosen with the libraries of its environment.
