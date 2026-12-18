@@ -203,7 +203,7 @@ final class CSReplTool: LispKitRepl {
       case .error(let err):
         self.terminal.print("\(cs.printableDescription(of: err))\n")
       default:
-        self.terminal.print(cs.printer.write(res) + "\n")
+        self.terminal.print(cs.printer.replForm(res) + "\n")
     }
   }
 

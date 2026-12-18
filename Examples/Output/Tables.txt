@@ -1,0 +1,12 @@
+Columns: ["id", "day", "region", "product", "quantity", "price"]
+Rows: 8
+First order: [1, "Lamp"]
+Quantities: #[2, 1, 4, {}, 2, 1, 3, 5]
+Units sold: 18
+Incomplete orders: [4, 8]
+Largest orders: #table[id, product, total; 7, "Desk", 747.0; 3, "Chair", 356.0; 2, "Desk", 249.0; 6, "Desk", 229.0; 5, "Chair", 178.0; 1, "Lamp", 79.0]
+Totals per region: ["East": 747.0, "North": 664.0, "South": 427.0]
+Monthly revenue: #table[month, orders, revenue; 1, 3, 684.0; 2, 2, 407.0; 3, 1, 747.0]
+Per product: #table[product, n, revenue; "Lamp", 1, 79.0; "Desk", 3, 1225.0; "Chair", 2, 534.0]
+All regions: ["North", "South", "North", "East", "South", "North", "East", "South", "West", {}]
+Unchanged: 8

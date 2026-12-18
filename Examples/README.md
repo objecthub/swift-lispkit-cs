@@ -19,6 +19,7 @@ syntax. Each file starts with a comment that lists the features it shows.
 | [Numbers.lcs](Numbers.lcs) | Primes, perfect numbers, Collatz sequences, the numeric tower | new |
 | [BankAccounts.lcs](BankAccounts.lcs) | Records, inheritance, exceptions and dates in a small bank | new |
 | [WordFrequency.lcs](WordFrequency.lcs) | Word counts, a bar chart and an index of a text | new |
+| [Tables.lcs](Tables.lcs) | A sales report with tables: filtering, sorting, totals and grouping | new |
 
 ## Running the examples
 

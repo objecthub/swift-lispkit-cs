@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import TabularData
 import LispKit
 import NumberKit
 
@@ -39,6 +40,17 @@ public final class CSPrinter {
     var path = Set<ObjectIdentifier>()
     self.write(expr, into: &out, path: &path)
     return out
+  }
+
+  /// Returns the written form of `expr` for a REPL [F9]: a table at the top level is written
+  /// with one row per line, and only its first `maxTableRows` rows are written.
+  public func replForm(_ expr: Expr, maxTableRows: Int = 20) -> String {
+    if case .object(let obj) = expr, let table = obj as? NativeDataFrame {
+      var out = ""
+      self.writeTable(table.frame, into: &out, maxRows: maxTableRows, multiline: true)
+      return out
+    }
+    return self.write(expr)
   }
 
   /// Returns the display form of `expr`.
@@ -144,6 +156,8 @@ public final class CSPrinter {
       case .object(let obj):
         if let dateTime = obj as? NativeDateTime {
           out += self.dateTime(dateTime.value, literal: true)
+        } else if let table = obj as? NativeDataFrame {
+          self.writeTable(table.frame, into: &out)
         } else {
           out += expr.description
         }
@@ -347,6 +361,119 @@ public final class CSPrinter {
       return num > 0 ? "inf" : "-inf"
     }
     return Expr.flonum(num).description
+  }
+
+  // MARK: - Tables
+
+  /// Writes `frame` as a table literal [F11]. Column types are written only where the
+  /// literal would infer a different type; missing values are written as `{}`. If
+  /// `maxRows` is given, later rows are omitted and replaced by a comment. With `multiline`,
+  /// every row starts a new line.
+  private func writeTable(_ frame: DataFrame,
+                          into out: inout String,
+                          maxRows: Int? = nil,
+                          multiline: Bool = false) {
+    out += "#table["
+    var first = true
+    for column in frame.columns {
+      if !first {
+        out += ", "
+      }
+      first = false
+      out += self.isPlainIdentifier(column.name) ? column.name
+                                                 : Expr.makeString(column.name).description
+      if let type = self.declaredType(of: column) {
+        out += ": " + type
+      }
+    }
+    let count = frame.rows.count
+    let shown = min(count, maxRows ?? count)
+    let separator = multiline ? ";\n       " : "; "
+    var path = Set<ObjectIdentifier>()
+    for i in 0..<shown {
+      out += separator
+      var first = true
+      for column in frame.columns {
+        if !first {
+          out += ", "
+        }
+        first = false
+        self.write(self.tableValue(column[i]), into: &out, path: &path)
+      }
+    }
+    if shown < count {
+      out += multiline ? "\n       " : " "
+      out += "/* \(count - shown) more row\(count - shown == 1 ? "" : "s") */"
+    }
+    out += "]"
+  }
+
+  /// Returns the type of `column` if a table literal has to declare it, i.e. if inferring
+  /// the type from the written values yields a different type. Values of object columns
+  /// are written as lists of pairs, which are inferred as arrays; columns without values
+  /// are inferred as boolean columns.
+  private func declaredType(of column: AnyColumn) -> String? {
+    let type = column.wrappedElementType
+    if type == [String : Any?].self {
+      return "object"
+    } else if type == Bool.self || column.missingCount < column.count {
+      return nil
+    } else if type == Int.self {
+      return "integer"
+    } else if type == Double.self {
+      return "double"
+    } else if type == String.self {
+      return "string"
+    } else if type == Date.self {
+      return "date"
+    } else if type == Data.self {
+      return "data"
+    } else if type == [Any?].self {
+      return "array"
+    }
+    return nil
+  }
+
+  /// Converts a value of a data frame into the value CS reads from the table; missing
+  /// values are void.
+  private func tableValue(_ value: Any?) -> Expr {
+    guard let value else {
+      return .void
+    }
+    switch value {
+      case let x as Int:
+        return .makeNumber(x)
+      case let x as Double:
+        return .makeNumber(x)
+      case let x as Bool:
+        return .makeBoolean(x)
+      case let x as String:
+        return .makeString(x)
+      case let x as Date:
+        return .object(NativeDateTime(Calendar(identifier: .gregorian)
+                                        .dateComponents(in: TimeZone.current, from: x)))
+      case let x as Data:
+        return .bytes(MutableBox([UInt8](x)))
+      case let x as [Any?]:
+        return .makeList(Exprs(x.map(self.tableValue)))
+      case let x as [String : Any?]:
+        return .makeList(Exprs(x.sorted(by: { $0.key < $1.key }).map {
+          .pair(.symbol(self.symbols.intern($0.key)), self.tableValue($0.value))
+        }))
+      case let x as Int64:
+        return .makeNumber(x)
+      case let x as Int32:
+        return .makeNumber(Int(x))
+      default:
+        let mirror = Mirror(reflecting: value)
+        if mirror.displayStyle == .optional {
+          if let child = mirror.children.first {
+            return self.tableValue(child.value)
+          }
+          return .void
+        }
+        return .makeString(String(describing: value))
+    }
   }
 
   // MARK: - Identifiers

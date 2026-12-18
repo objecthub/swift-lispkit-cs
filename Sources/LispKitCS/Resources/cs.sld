@@ -7,10 +7,13 @@
 ;;; environment. Library `(lispkit cs)` exports its public part, which CS programs import by
 ;;; default; the helpers that only generated code uses are not part of it.
 ;;;
+;;; Tables (F11) are data frames of `(lispkit data-frame)`, with void for missing values.
+;;; Every table feature is a procedure of this library or of `(lispkit data-frame)`, so
+;;; tables remain usable from Scheme code.
+;;;
 ;;; The printer (F9) and `cs-load`, which loads CS files, are implemented natively by
-;;; `(lispkit cs native)`. Tables (F11) and
-;;; spreadsheet references (F5, F12) are not implemented yet; their procedures raise
-;;; "not yet supported" errors.
+;;; `(lispkit cs native)`. Spreadsheet references (F5, F12) are not implemented yet; their
+;;; procedures raise "not yet supported" errors.
 ;;;
 ;;; Author: Matthias Zenger
 ;;; Copyright © 2026 Matthias Zenger. All rights reserved.
@@ -58,6 +61,16 @@
           inf
           nan
           cs-table
+          table?
+          make-table
+          table-columns
+          table-size
+          table-rows
+          table-with-column
+          table-filter
+          table-select
+          table-sort
+          table-append
           table-ref
           range->table
           cell-ref
@@ -73,6 +86,7 @@
           (lispkit gvector)
           (lispkit date-time)
           (lispkit internal)
+          (lispkit data-frame)
           (lispkit cs native))
 
   (begin
@@ -112,6 +126,9 @@
                        (or (= i n)
                            (and (cs-equal? (cs-vector-ref a i) (cs-vector-ref b i))
                                 (loop (+ i 1))))))))
+            ((and (data-frame? a) (data-frame? b))
+              (and (equal? (data-frame-column-names a) (data-frame-column-names b))
+                   (cs-equal? (data-frame->rows a (void)) (data-frame->rows b (void)))))
             ((and (hashtable? a) (hashtable? b))
               (and (= (hashtable-size a) (hashtable-size b))
                    (let loop ((entries (hashtable->alist a)))
@@ -166,6 +183,8 @@
                 res))
             ((and (bytevector? a) (bytevector? b))
               (bytevector-append a b))
+            ((and (data-frame? a) (data-frame? b))
+              (data-frame-append a b))
             (else
               (string-append (cs-string a) (cs-string b)))))
 
@@ -216,6 +235,18 @@
                 (cond ((not (eq? value cs-missing)) value)
                       ((pair? default) (car default))
                       (else (error "key $0 not found in $1" key obj)))))
+            ((data-frame? obj)
+              (cond ((exact-integer? key)
+                      (if (cs-check-index obj key (data-frame-row-count obj) default)
+                          (data-frame-row obj key (void))
+                          (car default)))
+                    ((or (string? key) (symbol? key))
+                      (cond ((data-frame-has-column? obj key) (cs-table-column obj key))
+                            ((pair? default) (car default))
+                            (else (error "table has no column $0" key))))
+                    (else
+                      (error "cannot index a table with $0; use a row index or a column name"
+                             key))))
             ((cs-record? obj)
               (if (symbol? key)
                   (member-ref obj key)
@@ -243,6 +274,8 @@
               (bytevector-u8-set! obj key value))
             ((hashtable? obj)
               (hashtable-set! obj key value))
+            ((data-frame? obj)
+              (error "cannot modify a table: tables are immutable"))
             ((cs-record? obj)
               (if (symbol? key)
                   (member-set! obj key value)
@@ -301,6 +334,10 @@
                 (if (eq? value cs-missing)
                     (error "$0 has no member $1" obj name)
                     value)))
+            ((data-frame? obj)
+              (if (data-frame-has-column? obj name)
+                  (cs-table-column obj name)
+                  (error "table has no column $0" name)))
             ((cs-type-id obj)
               (cs-datatype-member obj name))
             (else
@@ -314,6 +351,8 @@
                     (error "cannot modify immutable field $0 of $1" name obj))))
             ((hashtable? obj)
               (hashtable-set! obj name value))
+            ((data-frame? obj)
+              (error "cannot set column $0 of a table: tables are immutable" name))
             ((cs-variant-name obj)
               (error "cannot set member $0 of $1: datatype values are immutable" name obj))
             (else
@@ -386,6 +425,10 @@
               (make-index-iterator coll bytevector-length bytevector-u8-ref))
             ((hashtable? coll)
               (make-iterator (hashtable->alist coll)))
+            ((data-frame? coll)
+              (make-index-iterator coll
+                                   data-frame-row-count
+                                   (lambda (t i) (data-frame-row t i (void)))))
             ((procedure? coll)
               (lambda ()
                 (let ((x (coll)))
@@ -417,7 +460,7 @@
     (define (cs-spread coll)
       (if (list? coll)
           coll
-          (cs-reverse-append coll '())))
+          (reverse (cs-reverse-append coll '()))))
 
     ;; Conses the elements of `coll` onto `acc` in reverse order
     (define (cs-reverse-append coll acc)
@@ -438,13 +481,151 @@
     (define inf +inf.0)
     (define nan +nan.0)
 
-    ;; Not yet supported: tables (F11) and spreadsheet references (F5, F12)
+    ;; Tables (F11)
+
+    ;; Tables are data frames of `(lispkit data-frame)`. Void denotes a missing value, both
+    ;; when tables are created and when their values are read.
+
+    (define table? data-frame?)
+
+    ;; The column types of `(lispkit data-frame)` which tables support
+    (define cs-column-types '(integer double boolean string date data array object))
+
+    ;; Returns column name `name`, a string or symbol, as a string
+    (define (cs-column-name name)
+      (cond ((string? name) name)
+            ((symbol? name) (symbol->string name))
+            (else (error "invalid column name $0; column names are strings or symbols" name))))
+
+    ;; Returns column type `type`, a symbol or string, as a symbol
+    (define (cs-column-type type)
+      (let ((type (if (string? type) (string->symbol type) type)))
+        (if (memq type cs-column-types)
+            type
+            (error "unknown column type $0; the column types are $1" type cs-column-types))))
+
+    ;; Converts `types`, an association list or a map from column names to column types,
+    ;; into an association list mapping strings to symbols
+    (define (cs-column-types-alist types)
+      (map (lambda (entry)
+             (cons (cs-column-name (car entry)) (cs-column-type (cdr entry))))
+           (if (hashtable? types) (hashtable->alist types) types)))
+
+    ;; Returns #t if `x` can be stored in a table. Exact rationals and bignums are stored as
+    ;; floating-point numbers, symbols as strings and vectors as lists.
+    (define (cs-table-storable? x)
+      (or (real? x) (string? x) (symbol? x) (bytevector? x) (date-time? x) (null? x)
+          (pair? x) (cs-vector? x)))
+
+    ;; Checks that column `name` with column type `type` (#f if inferred) can store `values`.
+    ;; In `(lispkit data-frame)`, `#f` is a missing value in all but boolean columns, so
+    ;; false may only appear in boolean columns.
+    (define (cs-check-column name values type)
+      (let loop ((vals values) (false #f) (other #f))
+        (if (pair? vals)
+            (let ((v (car vals)))
+              (cond ((eq? v #f)
+                      (loop (cdr vals) #t other))
+                    ((or (eq? v #t) (eq? v (void)))
+                      (loop (cdr vals) false other))
+                    ((cs-table-storable? v)
+                      (loop (cdr vals) false (or other v)))
+                    (else
+                      (error "column $0 cannot store $1" name v))))
+            (cond ((and other (eq? type 'boolean))
+                    (error "column $0 of type boolean cannot store $1" name other))
+                  ((and false (or other (and type (not (eq? type 'boolean)))))
+                    (error "column $0 mixes false with values of other types; {} is the missing value"
+                           name))))))
+
+    ;; Returns the rows of a table as a list of columns, each a list of values
+    (define (cs-transpose rows n)
+      (let ((columns (make-vector n '())))
+        (for-each (lambda (row)
+                    (let loop ((i 0) (row row))
+                      (if (pair? row)
+                          (begin
+                            (vector-set! columns i (cons (car row) (vector-ref columns i)))
+                            (loop (+ i 1) (cdr row))))))
+                  (reverse rows))
+        (vector->list columns)))
+
+    ;; Creates a table with column names `names`, the given `rows`, and column types
+    ;; `types`, an association list or map from column names to types. Table literals map
+    ;; to calls of this procedure.
+    (define (cs-table names rows types)
+      (let* ((names (map cs-column-name (cs-spread names)))
+             (types (cs-column-types-alist types))
+             (n (length names))
+             (rows (map (lambda (row)
+                          (let ((row (if (or (list? row) (cs-vector? row))
+                                         (cs-spread row)
+                                         (error "table row $0 is not a list of values" row))))
+                            (if (= (length row) n)
+                                row
+                                (error "table row $0 has $1 values, but there are $2 columns"
+                                       row (length row) n))))
+                        (cs-spread rows)))
+             (columns (cs-transpose rows n)))
+        (for-each (lambda (name values)
+                    (let ((type (assoc name types)))
+                      (cs-check-column name values (and type (cdr type)))))
+                  names columns)
+        (make-data-frame (map cons names columns) types)))
+
+    (define (make-table names rows . types)
+      (cs-table names rows (if (pair? types) (car types) '())))
+
+    ;; Returns column `name` of table `t` as a growable vector
+    (define (cs-table-column t name)
+      (vector->gvector (data-frame-column t name (void))))
+
+    (define (table-columns t)
+      (data-frame-column-names t))
+
+    (define (table-size t)
+      (data-frame-row-count t))
+
+    (define (table-rows t)
+      (data-frame->rows t (void)))
+
+    ;; Returns a table in which column `name` of `t` has the given values; the column is
+    ;; added if `t` has no column `name`
+    (define (table-with-column t name values . type)
+      (let ((name (cs-column-name name))
+            (values (cs-spread values))
+            (type (and (pair? type) (cs-column-type (car type)))))
+        (cs-check-column name values type)
+        (if type
+            (data-frame-set-column t name values type)
+            (data-frame-set-column t name values))))
+
+    ;; Returns a table with the rows of `t` for which `pred` returns true
+    (define (table-filter t pred)
+      (let ((n (data-frame-row-count t)))
+        (let loop ((i 0) (indices '()))
+          (if (< i n)
+              (loop (+ i 1) (if (pred (data-frame-row t i (void))) (cons i indices) indices))
+              (data-frame-select-rows t (reverse indices))))))
+
+    ;; Returns a table with the columns `names` of `t`, in this order
+    (define (table-select t names)
+      (data-frame-select-columns t (map cs-column-name (cs-spread names))))
+
+    ;; Returns `t` sorted by the given keys; a key is a column name or a pair
+    ;; `name :: 'descending`
+    (define (table-sort t key . keys)
+      (data-frame-sort t (cons key keys)))
+
+    (define (table-append t . ts)
+      (apply data-frame-append t ts))
+
+    ;; Not yet supported: spreadsheet references (F5, F12)
 
     (define (cs-unsupported name)
       (lambda args
         (error "$0 is not yet supported" name)))
 
-    (define cs-table (cs-unsupported 'table))
     (define table-ref (cs-unsupported 'table-ref))
     (define range->table (cs-unsupported 'range->table))
     (define cell-ref (cs-unsupported 'cell-ref))
@@ -477,6 +658,16 @@
           inf
           nan
           cs-table
+          table?
+          make-table
+          table-columns
+          table-size
+          table-rows
+          table-with-column
+          table-filter
+          table-select
+          table-sort
+          table-append
           table-ref
           range->table
           cell-ref

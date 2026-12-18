@@ -96,7 +96,7 @@ public final class CSRepl {
       if case .void = result {
         return .value(nil)
       }
-      return .value(self.cs.printer.write(result))
+      return .value(self.cs.printer.replForm(result))
     } catch let error as RuntimeError {
       return .error(self.cs.printableDescription(of: error))
     } catch {

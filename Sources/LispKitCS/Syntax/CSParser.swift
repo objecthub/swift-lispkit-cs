@@ -1450,6 +1450,10 @@ public final class CSParser {
     }
   }
 
+  /// The column types of tables [F11]
+  static let columnTypes = ["integer", "double", "boolean", "string", "date", "data", "array",
+                            "object"]
+
   /// Parses a table literal [F11].
   private func parseTable() throws -> CSExpr {
     let pos = self.advance().pos
@@ -1469,7 +1473,15 @@ public final class CSParser {
       var type: CSName? = nil
       if self.current.isPunct(":") {
         self.advance()
-        type = try self.expectIdent("a column type")
+        let ident = try self.expectIdent("a column type")
+        if !CSParser.columnTypes.contains(ident.name) {
+          self.error("unknown column type \(ident.name); the column types are " +
+                     CSParser.columnTypes.joined(separator: ", "), at: ident.pos)
+        }
+        type = ident
+      }
+      if columns.contains(where: { $0.name == name }) {
+        self.error("duplicate column name \(name)", at: token.pos)
       }
       columns.append(CSColumnSpec(name: name, type: type, pos: token.pos))
       guard self.current.isPunct(",") else {
@@ -1493,7 +1505,7 @@ public final class CSParser {
             }
             all.append(try self.parseElements(try self.parseElement(), end: ";"))
           }
-          for row in all where row.count != columns.count {
+          for row in all where row.count != columns.count && !row.contains(where: { $0.spread }) {
             self.error("a table row has \(row.count) values, but there are " +
                        "\(columns.count) columns", at: row[0].expr.pos)
           }

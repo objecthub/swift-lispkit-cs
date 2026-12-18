@@ -28,6 +28,19 @@ import LispKit
     return try self.cs.eval(program: source, in: self.env).description
   }
 
+  /// Evaluates `source` and returns the result in CS's written form [F9].
+  func written(_ source: String) throws -> String {
+    return self.cs.printer.write(try self.cs.eval(program: source, in: self.env))
+  }
+
+  /// Evaluates Scheme code in the test environment and returns the result in LispKit's
+  /// written form.
+  func scheme(_ source: String) -> String {
+    return self.cs.context.evaluator.execute { machine in
+      try machine.eval(str: source, sourceId: SourceManager.consoleSourceId, in: self.env)
+    }.description
+  }
+
   func fails(_ source: String) -> Bool {
     do {
       _ = try self.cs.eval(program: source, in: self.env)
@@ -293,12 +306,10 @@ import LispKit
     #expect(description("error(\"bad $0\", 3)") == "[error] bad 3")
   }
 
-  /// The tour of GrammarReview.md, without its table literal (tables come later), after
-  /// definitions of the names it uses without defining them.
+  /// The tour of GrammarReview.md, after definitions of the names it uses without
+  /// defining them.
   @Test func tourEvaluates() throws {
-    let tour = CSParserTests.tour.replacingOccurrences(
-      of: "people := #table[name, age: integer; \"Alice\", 34; \"Bob\", {}]", with: "")
-    #expect(tour != CSParserTests.tour)
+    let tour = CSParserTests.tour
     _ = try run("""
       import (srfi.1 only fold)
       xs := [1, -2, 3]
@@ -327,6 +338,121 @@ import LispKit
     #expect(try run("t := fold((x, t) => insert(t, x), Empty(), [5, 2, 8])\nt.element") == "5")
     #expect(try run("sum-list([1, 2, 3])") == "6")
     #expect(try run("[overdue?(due), overdue?(#date[2023-12-24])]") == "(#f #t)")
+    #expect(try written("people") == "#table[name, age; \"Alice\", 34; \"Bob\", {}]")
+  }
+
+  @Test func tables() throws {
+    _ = try run("""
+      people := #table[name, age: integer, member;
+                       "Alice", 34, true;
+                       "Bob",   {}, {};
+                       "Carol", 29, false]
+      """)
+    // Access: rows are lists, columns growable vectors; void is the missing value
+    #expect(try written("people[1]") == "[\"Bob\", {}, {}]")
+    #expect(try written("people.age") == "#[34, {}, 29]")
+    #expect(try written("people[\"member\"]") == "#[true, {}, false]")
+    #expect(try written("people['name][2]") == "\"Carol\"")
+    #expect(try run("people[1][2] == {} && people[2][2] == false") == "#t")
+    // Iteration and comprehensions
+    #expect(try written("[r[0] for r in people if r[2] == true]") == "[\"Alice\"]")
+    #expect(try written("#table[x, square; [i, i * i] for i from 1 to 3]") ==
+            "#table[x, square; 1, 1; 2, 4; 3, 9]")
+    #expect(try written("xs := [1, 2]\n#table[a, b; xs...; 3, 4]") ==
+            "#table[a, b; 1, 2; 3, 4]")
+    // Equality ignores column types, `&` appends rows
+    #expect(try run("#table[a; 1; {}] == #table[a: double; 1.0; {}]") == "#t")
+    #expect(try run("#table[a; 1] == #table[b; 1]") == "#f")
+    #expect(try run("#table[a; 1] == #table[a; 1; 2]") == "#f")
+    #expect(try written("#table[a; 1] & #table[a; 2]") == "#table[a; 1; 2]")
+    // Conversions: rationals become doubles, symbols strings, vectors lists
+    #expect(try written("#table[a, b, c; 1/2, 'x, #[1, 2]]") ==
+            "#table[a, b, c; 0.5, \"x\", [1, 2]]")
+    // Printing: column types only where inference differs; names that are not identifiers
+    #expect(try written("#table[a: integer, b: double, c: boolean]") ==
+            "#table[a: integer, b: double, c]")
+    #expect(try written("#table[a: string, b; {}, 1]") == "#table[a: string, b; {}, 1]")
+    #expect(try written("#table[o: object, \"first name\", `if`; ['k :: 1], \"A\", 2]") ==
+            "#table[o: object, \"first name\", \"if\"; ['k :: 1], \"A\", 2]")
+    #expect(try written("#table[d: date; #date[2024-01-15T10:30 Europe/Zurich]] == " +
+                        "#table[d; #date[2024-01-15T10:30 Europe/Zurich]]") == "true")
+    // The REPL writes one row per line and abbreviates long tables
+    let squares = try self.cs.eval(program: "#table[x; [i] for i from 1 to 25]", in: self.env)
+    let repl = self.cs.printer.replForm(squares, maxTableRows: 2)
+    #expect(repl == "#table[x;\n       1;\n       2\n       /* 23 more rows */]")
+    // Tables are immutable; invalid values and indices are errors
+    #expect(fails("people[0] = []"))
+    #expect(fails("people.age = #[]"))
+    #expect(fails("people[3]"))
+    #expect(fails("people.height"))
+    #expect(fails("people[1.5]"))
+    #expect(fails("#table[a; false; 1]"))
+    #expect(fails("#table[a: string; false]"))
+    #expect(fails("#table[a: boolean; 1]"))
+    #expect(fails("#table[a; #\\c]"))
+    #expect(fails("#table[a; 1; \"x\"]"))
+    #expect(fails("xs := [1]\n#table[a, b; xs...]"))
+    #expect(fails("#table[a; i for i from 1 to 3]"))
+    #expect(fails("#table[a; 1] & #table[b; 1]"))
+  }
+
+  @Test func tableProcedures() throws {
+    _ = try run("""
+      people := #table[name, age: integer; "Alice", 34; "Bob", {}; "Carol", 29]
+      """)
+    #expect(try written("[table?(people), table?([]), table-size(people), table-columns(people)]")
+            == "[true, false, 3, [\"name\", \"age\"]]")
+    #expect(try written("table-rows(people)") ==
+            "[[\"Alice\", 34], [\"Bob\", {}], [\"Carol\", 29]]")
+    #expect(try written("make-table(['a, \"b\"], [[1, 2], #[3, 4]], [a: 'double])") ==
+            "#table[a, b; 1.0, 2; 3.0, 4]")
+    #expect(try written("table-filter(people, r => r[1] != {} && r[1] > 30)") ==
+            "#table[name, age; \"Alice\", 34]")
+    #expect(try written("table-select(people, ['age])") == "#table[age; 34; {}; 29]")
+    #expect(try written("table-sort(people, \"age\" :: 'descending)") ==
+            "#table[name, age; \"Alice\", 34; \"Carol\", 29; \"Bob\", {}]")
+    #expect(try written("table-sort(people, 'name)") ==
+            "#table[name, age; \"Alice\", 34; \"Bob\", {}; \"Carol\", 29]")
+    #expect(try written("table-with-column(people, \"score\", #[1.5, 2, {}])") ==
+            "#table[name, age, score; \"Alice\", 34, 1.5; \"Bob\", {}, 2.0; " +
+            "\"Carol\", 29, {}]")
+    #expect(try written("table-append(people, table-filter(people, r => r[1] == 29))") ==
+            "#table[name, age; \"Alice\", 34; \"Bob\", {}; \"Carol\", 29; \"Carol\", 29]")
+    #expect(fails("make-table([\"a\"], [[1]], [a: 'float])"))
+    #expect(fails("table-with-column(people, \"x\", [false, 1, 2])"))
+  }
+
+  /// Tables are data frames: Scheme code uses tables created in CS, and CS code uses data
+  /// frames created in Scheme [F11].
+  @Test func tablesFromScheme() throws {
+    _ = try run("people := #table[name, age: integer; \"Alice\", 34; \"Bob\", {}]")
+    #expect(scheme("""
+      (import (lispkit data-frame))
+      (list (data-frame? people)
+            (data-frame-row-count people)
+            (data-frame-column-types people)
+            (data-frame-ref people 0 "age")
+            (data-frame-ref people 1 "age")
+            (data-frame-missing? people 1 "age")
+            (eq? (data-frame-ref people 1 "age" (void)) (void)))
+      """) == "(#t 2 ((\"name\" . string) (\"age\" . integer)) 34 #f #t #t)")
+    // The procedures that CS syntax maps to work from Scheme, too
+    #expect(scheme("""
+      (list (multi-ref people 0)
+            (member-ref people 'name)
+            (cs-equal? people (cs-table '("name" "age") (list (list "Alice" 34)
+                                                              (list "Bob" (void))) '()))
+            (cs-string people))
+      """) == "((\"Alice\" 34) #g(\"Alice\" \"Bob\") #t " +
+              "\"#table[name, age; \\\"Alice\\\", 34; \\\"Bob\\\", {}]\")")
+    // A data frame created in Scheme, with `#f` for missing values
+    _ = scheme("""
+      (define scores
+        (rows->data-frame '("name" "score") '(("Alice" 1.5) ("Bob" #f))))
+      """)
+    #expect(try written("scores") == "#table[name, score; \"Alice\", 1.5; \"Bob\", {}]")
+    #expect(try run("scores[1][1] == {} && scores.score[0] == 1.5") == "#t")
+    #expect(try written("[r[0] for r in scores]") == "[\"Alice\", \"Bob\"]")
   }
 
   @Test func syntaxErrors() {

@@ -13,6 +13,18 @@ This document accompanies `Sources/LispKitCS/Grammar.bnf`. Revision 14 encloses 
 
 ## Decision log
 
+### Tables (milestone 3)
+
+| Item | Decision | Where |
+|---|---|---|
+| Scheme access | Tables stay usable from Scheme: every table feature is a procedure of `(lispkit cs)` or `(lispkit data-frame)`, and the translation only emits calls to them | F11 |
+| Representation | A table is a plain data frame, without a wrapper | F11 |
+| Missing values | Void is a missing value of `(lispkit data-frame)` itself, in every column type; its reading procedures take an optional value for missing cells | F11 |
+| Values | Values a data frame cannot store are errors; rationals become doubles, symbols strings, vectors lists; `false` only in boolean columns | F11 |
+| Equality, `&` | Equal names, row counts and cells (column types ignored); `&` appends rows | F11 |
+| Procedures | `table?`, `make-table`, `table-columns`, `table-size`, `table-rows`, `table-with-column`, `table-filter`, `table-select`, `table-sort`, `table-append` | F11 |
+| REPL | One row per line; tables longer than 20 rows are abbreviated | F9 |
+
 ### Round 13 (answers to the open questions of revision 13)
 
 | Question | Decision | Where |
@@ -562,7 +574,7 @@ Corner cases:
 
 ### [D12] Hygiene (decided)
 
-Every name introduced by a mapping (`define`, `lambda`, `if`, `cons`, `list`, `gvector`, `cs-equal?`, `multi-ref`, `while`, `guard`, …) is emitted as a lexically qualified symbol `Symbol(sym, coreEnv)`. LispKit's own compiler uses this mechanism. The CS core environment imports `(lispkit base)`, `(lispkit iterate)`, `(lispkit hashtable)`, `(lispkit record)`, `(lispkit gvector)`, `(lispkit dynamic)`, `(lispkit datatype)`, `(lispkit data-frame)`, `(lispkit internal)` (for record patterns, F4) and `(lispkit cs)`. User definitions such as `list := 5` therefore never change what `[1, 2]` means.
+Every name introduced by a mapping (`define`, `lambda`, `if`, `cons`, `list`, `gvector`, `cs-equal?`, `multi-ref`, `while`, `guard`, …) is emitted as a lexically qualified symbol `Symbol(sym, coreEnv)`. LispKit's own compiler uses this mechanism. The CS core environment imports `(lispkit base)`, `(lispkit iterate)`, `(lispkit hashtable)`, `(lispkit record)`, `(lispkit gvector)`, `(lispkit dynamic)`, `(lispkit datatype)`, `(lispkit internal)` (for record patterns, F4), `(lispkit date-time)` and `(lispkit cs runtime)`. Tables need no import there, since table literals only call `cs-table`. User definitions such as `list := 5` therefore never change what `[1, 2]` means.
 
 Macros of `(lispkit datatype)` recognize the literals `where`, `else`, `or`, `as`, `list`, `quote`, `unquote` and `_` by binding. The translator emits these literals as qualified symbols of the core environment, so they match the library's literals, and user definitions of names such as `as` or `list` cannot interfere.
 
@@ -864,7 +876,7 @@ The prelude contains a printer that writes values in CS syntax (decided). Its gu
 - **Procedures.** `cs-write(obj [, port])` writes, `cs-display(obj [, port])` displays, and `cs-string(obj)` returns the display form as a string (used by `&`, D5). Display differs from write only for a string, character, symbol or void at the top: `cs-display("a")` prints `a` and `cs-display({})` prints nothing (decided: empty cells print as `""`), but `cs-display(["a", {}])` prints `["a", {}]`, as Python's `str` does for containers.
 - **Map order** (decided). Entries are sorted by key: booleans (`false` first), then real numbers by value, characters and strings by code point, symbols by name, and all other keys by their written form. Sorting happens only when printing; it costs O(n log n) per printed map, which is negligible next to formatting the entries.
 - **Datatype values** are tagged values whose payload is the list `(constructor arg …)`. The printer writes them as constructor calls. Values of other types created with `make-type` (which have no such payload) use LispKit's form.
-- **Tables** are written as table literals (F11). Column types are written only where inference would yield a different type, and missing values as `{}`. The REPL may abbreviate long tables, marking omitted rows with a comment (`/* 120 more rows */`).
+- **Tables** are written as table literals (F11). Column names that are not plain identifiers are written as strings. Column types are written only where inference would yield a different type: for `object` columns, whose values read back as arrays, and for columns without values, which would be inferred as boolean. Missing values are written as `{}`. The REPL writes a table at the top level with one row per line and abbreviates tables longer than 20 rows, marking the omitted rows with a comment (`/* 120 more rows */`).
 - **REPL.** A CS REPL prints each result with `cs-write`. A void result prints nothing; multiple results print as `(1, 2)`. Error messages are unchanged.
 - **Sub-expressions.** The printer adds parentheses where precedence requires them: an improper list whose car is itself an improper list prints as `(1 :: 2) :: 3`.
 - **Cell identifiers** are the one deliberate exception to the guiding rule: `A1` evaluates to the cell's value, not to its identifier. The short form is far more readable in REPL output and error messages; `cell-id(Data, 1, 1)` would be the readable alternative.
@@ -972,11 +984,27 @@ Tables are represented as immutable data frames of `(lispkit data-frame)` (decid
 #table[x, square; [i, i * i] for i from 1 to 10]
 ```
 
-- **Header.** Column names are identifiers or strings (`#table["first name", age]`). An optional `: type` gives the column type (`integer`, `double`, `boolean`, `string`, `date`, `data`, `array`, `object`); otherwise the type is inferred, as `rows->data-frame` does.
+- **Header.** Column names are identifiers or strings (`#table["first name", age]`). An optional `: type` gives the column type (`integer`, `double`, `boolean`, `string`, `date`, `data`, `array`, `object`); otherwise the type is inferred, as `rows->data-frame` does. Unknown types and duplicate column names are syntax errors.
 - **Rows** are separated by `;`, values by `,`, and every row must have one value per column. Inside `#table[ … ]`, `;` separates rows, not statements. Elements may be spread (`#table[a, b; xs...]`).
 - **Comprehensions.** Instead of literal rows, a comprehension can produce the rows; each element must be a list with one value per column.
-- **Missing values.** CS uses void for missing values everywhere: `{}` in a literal is a missing value, and reading a missing value yields void. `cs-table` converts void to LispKit's missing value `#f`, and the prelude converts back when reading. This keeps missing booleans apart from `false` (LispKit distinguishes them with `data-frame-missing?`) and matches empty cells (F5).
-- **Access.** `t[i]` is row `i`, counted from 0 as in all CS indexing (decided) and as in `(lispkit data-frame)`. `t["age"]` and `t.age` are the column as a growable vector, with void for missing values. Iterating over a table yields its rows. Tables are immutable, so `t[i] = …` is an error.
+- **Missing values.** CS uses void for missing values everywhere: `{}` in a literal is a missing value, and reading a missing value yields void. This keeps missing booleans apart from `false` and matches empty cells (F5). `(lispkit data-frame)` supports this directly (decided): when a data frame is created, void is a missing value in every column type, and type inference skips it; the reading procedures (`data-frame-ref`, `data-frame-row`, `data-frame-column`, `data-frame->rows`, `data-frame->columns`) take an optional last argument, the value returned for missing cells, which the prelude sets to void. Without it, they return `#f`, as before. A column without values is inferred as a boolean column, as in `rows->data-frame`.
+- **Values** (decided). A table stores what a data frame can store; `cs-table` checks every value and reports the column of a value that cannot be stored:
+
+  | CS value | Stored as | Read back as |
+  |---|---|---|
+  | fixnum | integer | the same |
+  | float, rational, bignum | double | a float (`1/3` becomes `0.333…`) |
+  | `true`, `false` | boolean | the same |
+  | string, symbol | string | a string (`'a` becomes `"a"`) |
+  | date | date (a point in time) | a date in the device's time zone |
+  | bytevector | data | the same |
+  | list, vector | array | a list |
+  | void | missing | void |
+  | character, map, record, datatype value, procedure | — (error) | — |
+
+  `(lispkit data-frame)` also treats `#f` as missing in columns that are not boolean, so `false` may only appear in boolean columns: `#table[a; false; 1]` is an error, since `false` would silently become a missing value. Likewise, a boolean column only stores `true`, `false` and void. Columns of type `object` store association lists, e.g. `['k :: 1]`; they are read back as such lists, with symbol keys sorted by name.
+- **Access.** `t[i]` is row `i`, counted from 0 as in all CS indexing (decided) and as in `(lispkit data-frame)`. `t["age"]`, `t['age]` and `t.age` are the column as a fresh growable vector, with void for missing values; a single value is `t[i][j]` or `t.age[i]`. An unknown column is an error. Iterating over a table yields its rows. Tables are immutable, so `t[i] = …` and `t.age = …` are errors.
+- **Equality and `&`** (decided). Two tables are `==` if they have the same column names in the same order, the same number of rows, and cells that are equal with `cs-equal?`; column types are ignored, as `1 == 1.0` is true. A missing value only equals a missing value. `t & u` appends the rows of `u` to those of `t` (`data-frame-append`); both need the same column names and types.
 
 **Rows** are lists of values in column order (decided), as `data-frame-row` returns them, with void for missing values. They are not maps, because maps do not preserve order (D10) and a row would lose the order of its columns. Views that also allow access by column name were considered and rejected in favor of plain lists. Columns are accessed by position, or by taking the row apart:
 
@@ -987,6 +1015,30 @@ for r in people do match r { case [name, age]: display(name & ": " & age) }
 
 To work by name, use columns instead of rows: `people.age` is the column as a vector.
 - **Printing.** Tables print as table literals (F9).
+- **Procedures** (decided). `(lispkit cs)` adds a few table procedures with CS conventions (void for missing values, rows as lists). Everything else, such as grouping, joins, CSV and JSON, comes from `(lispkit data-frame)`, whose procedures CS code can call directly once it imports `lispkit.data-frame`.
+
+  | Procedure | Result |
+  |---|---|
+  | `table?(x)` | whether `x` is a table (a data frame) |
+  | `make-table(names, rows [, types])` | the function form of a table literal; `names` and `rows` are lists or vectors, `types` an association list or map from names to types |
+  | `table-columns(t)`, `table-size(t)`, `table-rows(t)` | the column names, the number of rows, the rows as a list |
+  | `table-with-column(t, name, values [, type])` | `t` with column `name` replaced or added |
+  | `table-filter(t, pred)` | the rows for which `pred(row)` is true |
+  | `table-select(t, names)` | the columns `names`, in this order |
+  | `table-sort(t, key, …)` | the rows sorted by the keys; a key is a column name or `name :: 'descending` |
+  | `table-append(t, u, …)` | the rows of all tables |
+- **Scheme access** (decided). Tables must remain usable from LispKit code in s-expression syntax, e.g. by spreadsheet hosts and Scheme libraries. A table is therefore a plain data frame without a CS wrapper, and every table feature is provided by a procedure of `(lispkit cs)` or `(lispkit data-frame)`: the translation of CS syntax only emits calls to these procedures, never inline code that has no Scheme counterpart. The only CS-only part is the literal syntax `#table[…]`, which is itself a call of `cs-table`. Scheme code reads tables with the procedures of `(lispkit data-frame)`, where missing values follow LispKit's conventions, or uses the CS semantics through the same procedures CS code is translated to:
+
+  | CS | Scheme |
+  |---|---|
+  | `#table[name, age: integer; "Alice", 34]` | `(cs-table '("name" "age") (list (list "Alice" 34)) '(("age" . integer)))` |
+  | `t[i]` | `(multi-ref t i)` |
+  | `t["age"]`, `t.age` | `(multi-ref t "age")`, `(member-ref t 'age)` |
+  | `for r in t do …` | iteration with `(make-iterator t)` |
+  | `t == u` | `(cs-equal? t u)` |
+  | printing a table | `(cs-write t)`, `(cs-string t)` |
+
+  Procedures added for tables later, such as table operations in `(lispkit cs)`, follow the same rule. Tests use a CS table from Scheme and a data frame created in Scheme from CS.
 
 ### [F12] Representing sheets (decided: option C)
 
@@ -1078,7 +1130,8 @@ Corner cases:
 | `cell-ref`, `range-ref` | references | host hooks (F5); `cell-ref(id)` for a cell identifier |
 | `cell-id`, `cell-id?` | range iteration | record type `<cell-id>` with fields `sheet`, `column`, `row` (F5) |
 | `cell-range`, `cell-range?` | ranges | record type `<cell-range>` with fields `sheet`, `column1`, `row1`, `column2`, `row2` (F5) |
-| `cs-table` | table literals | `rows->data-frame` with void as missing values (F11) |
+| `cs-table` | table literals | `make-data-frame` with void as missing values, after checking every value (F11) |
+| `table?`, `make-table`, `table-columns`, `table-size`, `table-rows`, `table-with-column`, `table-filter`, `table-select`, `table-sort`, `table-append` | — | table procedures (F11) |
 | `range->table` | — | a range with a header row as a data frame (F12) |
 | `table-ref` | `Data.Sales` | host hook: a named table of a sheet as a data frame (F12) |
 | `current-sheet` | `Self` | host hook: the current sheet (F12) |

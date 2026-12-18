@@ -1,0 +1,70 @@
+// Tables
+//
+// A small sales report: a table of orders, rows and columns, filtering and sorting,
+// totals per region and month, a derived column, and grouping with the procedures of
+// `(lispkit data-frame)`.
+//
+// Shows: table literals with column types and missing values, rows as lists and columns
+// as vectors, iteration over rows, comprehensions that produce tables, `&` on tables, the
+// table procedures of `(lispkit cs)`, data-frame procedures called from CS, maps and
+// date literals.
+
+import lispkit.base, lispkit.date-time, lispkit.data-frame
+
+orders := #table[id: integer, day: date, region, product, quantity, price: double;
+                 1, #date[2024-01-08T12:00], "North", "Lamp",  2, 39.5;
+                 2, #date[2024-01-15T12:00], "South", "Desk",  1, 249;
+                 3, #date[2024-01-22T12:00], "North", "Chair", 4, 89;
+                 4, #date[2024-02-05T12:00], "East",  "Lamp",  {}, 39.5;
+                 5, #date[2024-02-12T12:00], "South", "Chair", 2, 89;
+                 6, #date[2024-02-19T12:00], "North", "Desk",  1, 229;
+                 7, #date[2024-03-04T12:00], "East",  "Desk",  3, 249;
+                 8, #date[2024-03-11T12:00], "South", "Lamp",  5, {}]
+
+show(label, value) := { display(label & ": "); cs-write(value); newline() }
+
+show("Columns", table-columns(orders))
+show("Rows", table-size(orders))
+show("First order", [orders[0][0], orders[0][3]])
+
+// A row is a list in column order; void stands for a missing value
+row-total(row) := match row {
+  case [_, _, _, _, q, p]: if q == {} || p == {} then {} else q * p
+}
+
+// A column is a vector; missing values are void
+known(xs) := [x for x in xs if x != {}]
+sum(xs) := { s := 0; for x in xs do s = s + x; s }
+show("Quantities", orders.quantity)
+show("Units sold", sum(known(orders.quantity)))
+show("Incomplete orders", [r[0] for r in orders if r[4] == {} || r[5] == {}])
+
+// A derived column, then the complete orders sorted by their total
+priced := table-with-column(orders, "total", [row-total(r) for r in orders])
+complete := table-filter(priced, r => r[6] != {})
+by-total := table-sort(complete, "total" :: 'descending)
+show("Largest orders", table-select(by-total, ["id", "product", "total"]))
+
+// Totals per region, with a map
+totals := [:]
+for r in complete do totals[r[2]] = multi-ref(totals, r[2], 0) + r[6]
+show("Totals per region", totals)
+
+// Totals per month, as a table built by a comprehension
+months := [1, 2, 3]
+in-month(m) := [r for r in complete if date-time-month(r[1]) == m]
+monthly := #table[month, orders, revenue: double;
+                  [m, length(in-month(m)), sum([r[6] for r in in-month(m)])]
+                  for m in months]
+show("Monthly revenue", monthly)
+
+// Data-frame procedures work on tables, too: revenue per product
+per-product := data-frame-aggregate(complete, "product",
+                                    [['n, 'count], ['revenue, 'sum, "total"]])
+show("Per product", per-product)
+
+// Tables are immutable values; `&` appends the rows of tables with the same columns
+q1 := table-select(orders, ['id, 'region])
+q2 := #table[id: integer, region; 9, "West"; 10, {}]
+show("All regions", [r[1] for r in q1 & q2])
+show("Unchanged", table-size(q1))

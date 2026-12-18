@@ -906,6 +906,9 @@ VariantPattern        = ident '(' ( Pattern ( ',' Pattern )* ','? )? ')'
 ;;             '(("age" . integer)))
 ;; Rows can also be produced by a comprehension whose elements are lists:
 ;;   #table[x, square; [i, i * i] for i from 1 to 10]
+;; Tables stay usable from Scheme: a table is a plain data frame, and table literals, access
+;; and all other table features map to calls of procedures of `(lispkit cs)` or
+;; `(lispkit data-frame)`, never to code without a Scheme counterpart.
 Table                 = '#table[' TableHeader ( ';' TableRows )? ']'
 TableHeader           = ColumnSpec ( ',' ColumnSpec )* ','?
 ColumnSpec            = ( ident | string ) ( ':' ident )?
