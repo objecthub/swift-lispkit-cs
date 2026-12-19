@@ -41,7 +41,7 @@ import LispKit
     v[0] = 10
     odd-squares := [x * x for x in xs if odd?(x)]
     pairs := [[x, y] for x in xs for y in ys if x != y]
-    index := [(name): string-length(name) for name in names]
+    index := [name: string-length(name) for name in names]
     total := sum(x * x for x in xs)
 
     // Switch and error handling

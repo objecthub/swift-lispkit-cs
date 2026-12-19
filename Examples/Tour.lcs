@@ -34,6 +34,7 @@ show("\"a long \\ (line break) string\"", "a long \
                                     string")
 show("'symbol, '`hello world`", ['symbol, '`hello world`])
 show("'(1 (2 . 3) \"s\" #(4))", '(1 (2 . 3) "s" #(4)))
+show("'[a, 1 :: 2, [b: [c, \"d\"]]]", '[a, 1 :: 2, [b: [c, "d"]]])
 show("#date[2026-07-04T12:30Z]", #date[2026-07-04T12:30Z])
 show("{}", {})
 
@@ -124,14 +125,14 @@ out = []
 for i from 1 to 10 by 3 do out = i :: out
 show("for i from 1 to 10 by 3", reverse(out))
 out = []
-for i from 0, x in ['a, 'b, 'c] do out = [i, x] :: out
-show("for i from 0, x in ['a, 'b, 'c]", reverse(out))
+for i from 0, x in '[a, b, c] do out = [i, x] :: out
+show("for i from 0, x in '[a, b, c]", reverse(out))
 out = []
 for x in [5, 3, 8, 1] until x == 8 do out = x :: out
 show("for x in [5, 3, 8, 1] until x == 8", reverse(out))
 out = []
-for (k, v) in [a: 1] do out = [k, v] :: out
-show("for (k, v) in [a: 1]", reverse(out))
+for (k, v) in ['a: 1] do out = [k, v] :: out
+show("for (k, v) in ['a: 1]", reverse(out))
 out = []
 for x in [1, 2, 3, 4, 5] unless stop do { if x == 4 then stop(); out = x :: out }
 show("... unless stop do ... stop()", reverse(out))
@@ -140,7 +141,7 @@ show("... unless stop do ... stop()", reverse(out))
 section("Collections")
 ys := [10, 20, 30]
 v := #[1, 2, 3]
-m := [name: "Ada", year: 1815, (1 + 1): "two", "key": 'value]
+m := ['name: "Ada", 'year: 1815, 1 + 1: "two", "key": 'value]
 show("ys[1], v[2]", [ys[1], v[2]])
 v[0] = 100
 show("v after v[0] = 100", v)
@@ -158,7 +159,7 @@ show("[x * x for x in [1, 2, 3, 4] if even?(x)]", [x * x for x in [1, 2, 3, 4] i
 show("[[x, y] for x in [1, 2] for y in \"ab\"]", [[x, y] for x in [1, 2] for y in "ab"])
 show("[xs... for xs in [[1, 2], [3]]]", [xs... for xs in [[1, 2], [3]]])
 show("#[i for i from 1 to 5]", #[i for i from 1 to 5])
-show("[(x): x * x for x in [1, 2, 3]]", [(x): x * x for x in [1, 2, 3]])
+show("[x: x * x for x in [1, 2, 3]]", [x: x * x for x in [1, 2, 3]])
 // A comprehension as the only argument of a call is passed as a list
 show("list->string(char-upcase(c) for c in \"cs\")", list->string(char-upcase(c) for c in "cs"))
 

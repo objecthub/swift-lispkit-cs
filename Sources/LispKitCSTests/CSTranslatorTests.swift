@@ -87,9 +87,32 @@ import LispKit
     #expect(translation("#[1, 2]") == "(gvector 1 2)")
     #expect(translation("#u8[1, 2]") == "(bytevector 1 2)")
     #expect(translation("[:]") == "(alist->equal-hashtable (list))")
-    #expect(translation("[a: 1, \"b\": 2, (c): 3]") ==
-            "(alist->equal-hashtable (list (cons (quote a) 1) (cons \"b\" 2) (cons c 3)))")
+    #expect(translation("['a: 1, \"b\": 2, c: 3, f(x) + 1: 4]") ==
+            "(alist->equal-hashtable (list (cons (quote a) 1) (cons \"b\" 2) (cons c 3) " +
+            "(cons (+ (f x) 1) 4)))")
+    // The parenthesized keys of earlier revisions are ordinary grouping
+    #expect(translation("[(k): v]") == "(alist->equal-hashtable (list (cons k v)))")
+    // A spread is not a key
+    #expect(translation("[xs...: 1]").hasPrefix("errors: "))
     #expect(translation("'(a b)") == "(quote (a b))")
+    // Quoted list and map literals [D11]
+    #expect(translation("'[a, b, c]") == "(quote (a b c))")
+    #expect(translation("'[a, [1, \"s\"], b :: c, (d :: e) :: f, -1.5, true, [quote, x]]") ==
+            "(quote (a (1 \"s\") (b . c) ((d . e) . f) -1.5 #t (quote x)))")
+    #expect(translation("'[a: 1, b: [x, y]]") ==
+            "(alist->equal-hashtable (list (cons (quote a) (quote 1)) " +
+            "(cons (quote b) (quote (x y)))))")
+    #expect(translation("'[[:], #[a], [b]]") ==
+            "(list (alist->equal-hashtable (list)) (gvector (quote a)) (quote (b)))")
+    #expect(translation("'[A1, B2:C3]", references: true) == "(quote (A1 B2:C3))")
+    #expect(translation("'[f(x)]").hasPrefix("errors: "))
+    #expect(translation("'[if]").hasPrefix("errors: "))
+    // Quotes within quoted data are errors: identifiers already are symbols
+    #expect(translation("'[1, 2, 'a, 'b]") == "errors: `a` is already a symbol in quoted " +
+            "data; remove the `'`; `b` is already a symbol in quoted data; remove the `'`")
+    #expect(translation("'[a, '[b]]").hasPrefix("errors: quoted data cannot contain a quote"))
+    #expect(translation("'[a, '(b c)]").hasPrefix("errors: quoted data cannot contain a quote"))
+    #expect(translation("'[a: 1, b]").hasPrefix("errors: "))
     #expect(translation("'abc") == "(quote abc)")
     #expect(translation("@(+ 1 2)") == "(+ 1 2)")
   }
@@ -256,7 +279,7 @@ import LispKit
             "%loop () (let* ((%value (%iterator))) (if (cs-end? %value) (void) " +
             "(let* ((b %value)) (if (not (cs-equal? b 0)) (begin (set! %acc (cons " +
             "b %acc)) (%loop)) (void))))))) (apply bytevector (reverse %acc)))")
-    #expect(translation("[(k): v for (k, v) in m if v > 0]") ==
+    #expect(translation("[k: v for (k, v) in m if v > 0]") ==
             "(let ((%acc (make-equal-hashtable))) (let* ((%iterator (make-iterator " +
             "m))) (let %loop () (let* ((%value (%iterator))) (if (cs-end? %value) " +
             "(void) (let* ((k (cs-car %value)) (v (cs-cdr %value))) (begin (if " +

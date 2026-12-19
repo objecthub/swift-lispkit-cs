@@ -191,10 +191,18 @@ public struct CSMatchCase {
   public let pos: CSPosition
 }
 
-/// The key of a map entry [D10].
-public indirect enum CSMapKey {
-  case symbol(CSName)
-  case expr(CSExpr)
+/// Quoted data [D11]: the content of a quoted list or map literal such as `'[a, b: [1, 2]]`.
+public indirect enum CSDatum {
+  /// A symbol, a literal, or a quoted datum such as `'a` or `'(a b)` within the data
+  case constant(Expr)
+  /// A list `[d, ...]`
+  case list([CSDatum])
+  /// A pair `d :: d`
+  case pair(CSDatum, CSDatum)
+  /// A growable vector `#[d, ...]`
+  case vector([CSDatum])
+  /// A map `[k: v, ...]` or `[:]`
+  case map([(CSDatum, CSDatum)])
 }
 
 /// The kind of collection built by a comprehension [F7].
@@ -274,6 +282,8 @@ public indirect enum CSExpr {
   case literal(Expr, CSPosition)
   case ident(CSName)
   case quote(Expr, CSPosition)
+  /// A quoted list or map literal, `'[ ... ]`
+  case quotedData(CSDatum, CSPosition)
   case sexpr(Expr, CSPosition)
   case date(CSDate, CSPosition)
   case reference(CSReference, CSPosition)
@@ -306,8 +316,8 @@ public indirect enum CSExpr {
   case vector([CSElement], CSPosition)
   case bytevector([CSElement], CSPosition)
   case comprehension(CSCollectionKind, CSElement, [CSForHeader], CSPosition)
-  case map([(CSMapKey, CSExpr)], CSPosition)
-  case mapComprehension(CSMapKey, CSExpr, [CSForHeader], CSPosition)
+  case map([(CSExpr, CSExpr)], CSPosition)
+  case mapComprehension(CSExpr, CSExpr, [CSForHeader], CSPosition)
   case switchExpr(CSExpr, [CSSwitchCase], [CSStatement]?, CSPosition)
   case matchExpr(CSExpr, [CSMatchCase], [CSStatement]?, CSPosition)
   case table([CSColumnSpec], CSTableRows?, CSPosition)
@@ -316,7 +326,8 @@ public indirect enum CSExpr {
 
   public var pos: CSPosition {
     switch self {
-      case .literal(_, let p), .quote(_, let p), .sexpr(_, let p), .date(_, let p),
+      case .literal(_, let p), .quote(_, let p), .quotedData(_, let p), .sexpr(_, let p),
+           .date(_, let p),
            .reference(_, let p), .selfSheet(let p), .group(_, let p), .tuple(_, let p),
            .call(_, _, let p), .generatorCall(_, _, _, let p), .index(_, _, let p),
            .member(_, _, let p), .sheetReference(_, _, let p), .unary(_, _, let p),

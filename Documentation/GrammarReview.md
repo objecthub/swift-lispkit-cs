@@ -22,6 +22,9 @@ This document accompanies `Sources/LispKitCS/Grammar.bnf`. Revision 14 encloses 
 | Reference symbols | In LispKit syntax with references, every symbol shaped like a reference (`A1`, `$B$3`, `A1:C9`, `B*`, `*3`, `Data.A1`, `self.A1`) becomes the call that the CS reference translates to; the part before the last `.` is a variable holding a sheet. Quoted data and vector literals are left alone, unquoted parts of quasiquoted data are code. There is no binding analysis, as in CS. `self` alone is an ordinary symbol, and the current sheet is `(current-sheet)`; tables are read with `table-ref` | F5, F12 |
 | Printing values of formulas | Values are written in the syntax of their formula: `#t` and `(1 2)` for `#=` formulas, `true` and `[1, 2]` for `=` formulas (`CSContext.write(_:syntax:)`, `display(_:syntax:)`, `CSFormula.syntax`) | F9, F12 |
 | `cs-load` | Loads CS files in CS syntax, also when called from code in LispKit syntax; references are enabled as in the calling code | F12 |
+| Map keys | Keys are ordinary expressions, evaluated like values: `[k: v for (k, v) in t]` uses the value of `k`, and symbol keys are quoted, `['width: 3]`. This replaces identifier keys that denoted symbols and parenthesized keys for computed values | D10, F7 |
+| Quoted collections | `'[a, b, c]` and `'[a: 1, b: [x, y]]` are list and map literals of data: identifiers are symbols, nested collections are data. Lists are constants; maps and vectors are created fresh | D11 |
+| Printing symbols | As in LispKit, symbols are written as names, also within collections and as map keys: `'[a, b]`, `['a, 'b]` both print as `[a, b]`, and `['a: 1]` as `[a: 1]`. The written form of data is a quoted collection without its quote | F9 |
 
 ### Spreadsheet references and host model (milestone 4)
 
@@ -190,8 +193,8 @@ This document accompanies `Sources/LispKitCS/Grammar.bnf`. Revision 14 encloses 
 | D7 | Multi-label `case`, optional final `default`, `switch` is a primary expression | `Switch` |
 | D8 | Blocks: `begin`, `(let () …)` or spliced into bodies | `Block` |
 | D9 | `multi-ref`/`multi-set!` in the prelude, indexed assignment | `Suffix`, `Target` |
-| D10 | Literal or parenthesized keys, `equal?` hashtables, `[:]` | `Map` |
-| D11 | Quote restricted to symbols, literals and `'( … )` | `Quote` |
+| D10 | Keys are expressions, symbols are quoted; `equal?` hashtables, `[:]` | `Map` |
+| D11 | Quote restricted to symbols, literals, `'( … )` and quoted collections `'[ … ]` | `Quote` |
 | D13 | `while … unless ident do …` kept | `Expression` |
 | D14 | Native import syntax (parenthesized modifiers since round 13: `import (srfi.1 only fold prefix s1-)`) | `Import` |
 | D15 | Source positions via `.syntax`; not feasible with LispKit's compiler (see Implementation notes) | — |
@@ -235,7 +238,7 @@ v := #[1, 2, 3]
 v[0] = 10
 odd-squares := [x * x for x in xs if odd?(x)]
 pairs := [[x, y] for x in xs for y in ys if x != y]
-index := [(name): string-length(name) for name in names]
+index := [name: string-length(name) for name in names]
 total := sum(x * x for x in xs)
 
 // Switch and error handling
@@ -458,7 +461,7 @@ Reinterpretation checks that the arguments of a call are plain identifiers or as
 
 ### [P3] Remaining lookahead
 
-- **Map versus list.** In `[` … the first element is parsed as an expression. If `:` follows, the expression must be a valid map key, and the parser continues with a map.
+- **Map versus list.** In `[` … the first element is parsed as an expression. If `:` follows, the expression is the first key and the parser continues with a map.
 - **Literal versus comprehension.** After the first element (or mapping) of a collection literal, the keyword `for` starts a comprehension (F7). `for` is reserved, so one token decides. The same holds for a generator argument after the first argument of a call.
 - **Contextual keywords.** These are recognized by position (see L9). `pattern` needs two tokens; no more than one token of lookahead is needed anywhere else.
 - **Patterns.** After `case` inside `match`, the parser reads patterns with their own grammar (F10), not expressions; inside `switch`, case labels are expressions. The parser always knows which of the two it is in.
@@ -578,11 +581,13 @@ Index errors name the object, the index and the valid range. Negative indices ar
 
 ### [D10] Maps (decided)
 
-`[k: v, …]` maps to `(alist->equal-hashtable (list (cons k v) …))`. The result is mutable and `equal?`-based. Key forms:
+`[k: v, …]` maps to `(alist->equal-hashtable (list (cons k v) …))`. The result is mutable and `equal?`-based. Keys are expressions, evaluated like values (decided, after milestone 4):
 
-- an identifier: a symbol, so `[width: 3]` has the key `'width`;
-- a literal: a string, number, character or boolean;
-- a parenthesized expression: `[(k): v]`.
+- `[k: v]` uses the value of the variable `k`, so `[k: v for (k, v) in t]` copies the entries of `t`;
+- symbol keys are quoted: `['width: 3, 'height: 4]` has the keys `'width` and `'height`; a quoted map `'[width: 3, height: 4]` (D11) is the same map;
+- literals and compound expressions need no parentheses: `["b": 2, 1 + 1: "two", f(x): y]`.
+
+Revisions up to 14 read an identifier key as a symbol and required parentheses around computed keys (`[(k): v]`). That made the common case of computed keys in comprehensions awkward and error-prone, since `[k: v for (k, v) in t]` silently built a map with the single key `'k`. Parentheses are now ordinary grouping, so `[(k): v]` still works.
 
 `[:]` is the empty map. Symbol keys can also be read with member access: `config.width`.
 
@@ -591,12 +596,25 @@ Index errors name the object, the index and the valid range. Negative indices ar
 
 Corner cases:
 
-- `[A1: 3]` with references enabled is an error, because references are not keys. Write `` [`A1`: 3] `` or `[(A1): 3]`.
-- `[x:1]` is a map; `[A1:B3]` (references enabled) is a list containing a range.
+- `[A1: 3]` with references enabled uses the value of cell A1 as the key; `` ['`A1`: 3] `` has the symbol `A1` as key.
+- `[x:1]` is a map; `[A1:B3]` (references enabled) is a list containing a range, since a range is one token (W2), while `[A1 : B3]` is a map.
+- A spread is not a key: `[xs...: 1]` is an error.
 
 ### [D11] Quote (decided)
 
 `'sym`, `'3`, `'"str"`, `'true` and `'(datum …)`. Quasiquote is only available inside `@( … )`.
+
+**Quoted collections** (decided, after milestone 4). A quote before a list, map or vector literal makes it data: `'[a, b, c]` is the list of the symbols `a`, `b` and `c`, and `'[a: 1, b: [x, y]]` is a map with the keys `'a` and `'b`. Within quoted data:
+
+- identifiers are symbols, also identifiers shaped like references when references are enabled (`'[A1]`); keywords are written with backquotes (`` '[`if`] ``);
+- literals are literals; a sign directly before a number is part of the number (`'[-1]`);
+- nested `[ … ]`, `[k: v]`, `[:]` and `#[ … ]` are data; `d1 :: d2` is a pair, and parentheses group (`'[(1 :: 2) :: 3]`);
+- quotes are errors, `'a` as well as `'( … )`: `'[1, 2, 'a, 'b]` would otherwise be the list `(1 2 (quote a) (quote b))`, as in Scheme, which is almost certainly a mistake. The parser reports "`a` is already a symbol in quoted data; remove the `'`". A list containing `(quote a)` can still be written as `'[[quote, a]]`;
+- expressions are not allowed: `'[f(x)]` is an error.
+
+Lists and pairs of data are constants, `(quote …)`, as in Scheme. Maps and vectors are created fresh on every evaluation, since maps and CS vectors are mutable: `'[a: 1]` translates to `(alist->equal-hashtable (list (cons 'a 1)))`.
+
+The CS printer writes data as a quoted collection without its quote (F9), so `'[a, b, c]` and `['a, 'b, 'c]` both print as `[a, b, c]`, as in LispKit, and putting `'` in front of the written form of data gives a literal for an equal value.
 
 ### [D12] Hygiene (decided)
 
@@ -822,7 +840,7 @@ A comprehension is a collection literal whose only element is followed by one or
 [x * x for x in xs if odd?(x)]           list
 #[f(x) for x in xs]                      growable vector
 #u8[b for b in bytes while b != 0]       bytevector
-[(k): v for (k, v) in table if v > 0]    map
+[k: v for (k, v) in table if v > 0]      map
 [[x, y] for x in xs for y in ys]         nested: the last header varies fastest
 [[i, x] for i from 1, x in xs]           parallel clauses within one header
 [xs... for xs in xss]                    spread elements are appended (flattening)
@@ -849,7 +867,7 @@ Corner cases:
 - `[for x in xs do f(x)]` (a for loop as the element) is grammatical but a list containing void. The parser reports it and suggests `[f(x) for x in xs]`.
 - The element expression ends at the keyword `for`, so `[if p then a else b for x in xs]` and `[y => y + x for x in xs]` work without parentheses.
 - Spread elements are not allowed in map comprehensions.
-- An identifier key is always a symbol (D10), also in a comprehension (decided): `[k: v for (k, v) in t]` maps every entry to the key `'k`. Write `[(k): v …]`. The parser warns when an identifier key is a variable of the comprehension's own for headers, since that is almost certainly a mistake.
+- Keys of map comprehensions are expressions like all keys (D10): `[k: v for (k, v) in t]` uses the value of the loop variable `k`.
 
 ### [F8] Error handling (decided)
 
@@ -874,7 +892,12 @@ Corner cases:
 
 ### [F9] CS printer and REPL (decided)
 
-The prelude contains a printer that writes values in CS syntax (decided). Its guiding rule: the written form of a value is a CS expression that evaluates to an equal value (`cs-equal?`), wherever such an expression exists.
+The prelude contains a printer that writes values in CS syntax (decided). Its guiding rules (revised after milestone 4):
+
+- **Data** (symbols, literals, and lists, pairs, maps and vectors of data) are written as in LispKit, with symbols as names, also within collections: `[a, b: 1]`. This is the content of a quoted collection (D11), so `'` before the written form of data is a literal for an equal value (`cs-equal?`).
+- **Other values** are written as the CS expression that creates them, wherever one exists: `Point(3, 4)`, `#date[2024-01-15]`, tables as table literals.
+
+Until revision 14, the printer wrote every symbol with a quote (`['a, 'b]`), so that the written form of every value was an expression. That made printed data noisy and differed from LispKit's own output for no benefit to readers.
 
 | Value | Written form |
 |---|---|
@@ -884,11 +907,11 @@ The prelude contains a printer that writes values in CS syntax (decided). Its gu
 | complex numbers | `1 + 2i`, `1.5 - 0.5i`, `2i` |
 | characters | `#\a`, `#\space`, `#\x3bb` |
 | strings | `"line\n"` (R7RS escapes) |
-| symbols | `'abc`; `` '`hello world` `` and `` '`in` `` if not a word or a keyword |
+| symbols | `abc`; `` `hello world` `` and `` `in` `` if not a word or a keyword |
 | lists | `[]`, `[1, 2, 3]`; improper lists `1 :: 2 :: 3` |
 | vectors (fixed or growable) | `#[1, 2]` |
 | bytevectors | `#u8[0, 255]` |
-| hashtables | `[:]`, `[a: 1, "b": 2, ([1, 2]): 3]`, entries sorted by key |
+| hashtables | `[:]`, `[a: 1, "b": 2, [1, 2]: 3]`, entries sorted by key |
 | datatype values | `Node(Empty(), 4, Empty())` (a constructor call) |
 | tables | `#table[name, age: integer; "Alice", 34; "Bob", {}]` |
 | cell ranges | `A1:C3`, `B*`, `Data.*1:*3` |
@@ -899,7 +922,7 @@ The prelude contains a printer that writes values in CS syntax (decided). Its gu
 | multiple values | `(1, 2)` |
 | procedures, ports, other objects | LispKit's form, e.g. `#<procedure fib>` (not readable) |
 
-- **Procedures.** `cs-write(obj [, port])` writes, `cs-display(obj [, port])` displays, and `cs-string(obj)` returns the display form as a string (used by `&`, D5). Display differs from write only for a string, character, symbol or void at the top: `cs-display("a")` prints `a` and `cs-display({})` prints nothing (decided: empty cells print as `""`), but `cs-display(["a", {}])` prints `["a", {}]`, as Python's `str` does for containers.
+- **Procedures.** `cs-write(obj [, port])` writes, `cs-display(obj [, port])` displays, and `cs-string(obj)` returns the display form as a string (used by `&`, D5). Display differs from write only for a string, character or void at the top: `cs-display("a")` prints `a` and `cs-display({})` prints nothing (decided: empty cells print as `""`), but `cs-display(["a", {}])` prints `["a", {}]`, as Python's `str` does for containers.
 - **Map order** (decided). Entries are sorted by key: booleans (`false` first), then real numbers by value, characters and strings by code point, symbols by name, and all other keys by their written form. Sorting happens only when printing; it costs O(n log n) per printed map, which is negligible next to formatting the entries.
 - **Datatype values** are tagged values whose payload is the list `(constructor arg …)`. The printer writes them as constructor calls. Values of other types created with `make-type` (which have no such payload) use LispKit's form.
 - **Tables** are written as table literals (F11). Column names that are not plain identifiers are written as strings. Column types are written only where inference would yield a different type: for `object` columns, whose values read back as arrays, and for columns without values, which would be inferred as boolean. Missing values are written as `{}`. The REPL writes a table at the top level with one row per line and abbreviates tables longer than 20 rows, marking the omitted rows with a comment (`/* 120 more rows */`).
@@ -907,7 +930,7 @@ The prelude contains a printer that writes values in CS syntax (decided). Its gu
 - **Sub-expressions.** The printer adds parentheses where precedence requires them: an improper list whose car is itself an improper list prints as `(1 :: 2) :: 3`.
 - **Cell identifiers** are the one deliberate exception to the guiding rule: `A1` evaluates to the cell's value, not to its identifier. The short form is far more readable in REPL output and error messages; `cell-id(Data, 1, 1)` would be the readable alternative.
 - **Cycles.** Cyclic structures have no CS syntax (there are no datum labels). The printer marks a repeated container on the current path as `#<cycle>`.
-- **Reference-shaped symbols.** Symbols that are spreadsheet references when references are enabled are always written with backquotes (`` '`A1` ``, `` '`self` ``), so that the written form reads back whether references are enabled or not. The printer therefore needs no configuration.
+- **Reference-shaped symbols.** Symbols that are spreadsheet references when references are enabled are always written with backquotes (`` `A1` ``, `` `self` ``), so that a quoted symbol such as `` '`A1` `` reads back whether references are enabled or not. The printer therefore needs no configuration.
 
 ### [F10] Algebraic datatypes and `match` (decided)
 
@@ -984,7 +1007,7 @@ match t {
 | `Node(p1, p2, p3)` | a variant or derived pattern | `(Node p1 p2 p3)` |
 | `p as x` | `p`, binding the whole value to `x` | `(p as x)` |
 
-- A value pattern uses parentheses, like a computed map key (D10): `case (limit): …` matches the current value of `limit`, while `case limit: …` binds a new variable.
+- A value pattern uses parentheses: `case (limit): …` matches the current value of `limit`, while `case limit: …` binds a new variable.
 - In a cons pattern, the last element must be a variable, `_` or a list pattern: `x :: [y]` is `[x, y]`. `(lispkit datatype)` has no other tail patterns.
 - `as` binds the whole pattern to its left. Within a cons chain, `as` applies to the whole chain: `x :: xs as l` binds `l` to the list.
 - Records defined in CS can be matched with their constructor (F4). There are no vector, map or table patterns; `(lispkit datatype)` has none. Vector and map values can still be matched as values: `case (#[1, 2]): …`.
@@ -1151,7 +1174,7 @@ Dates are values of `(lispkit date-time)`, which data frames use for `date` colu
 - **Calendar numbers.** Months and days count from 1, as in ISO 8601 and as `date-time-month` returns them. The zero-based rule (F5) applies to positions in collections and sheets, not to calendar fields.
 - **Comparisons.** `<`, `<=`, `>` and `>=` compare date-times by point in time, and `==` is true for the same point in time in any zone (`date-time=?`), consistent with `1 == 1.0` (D5). As map keys, date-times are compared with `equal?` (D10).
 - **Printing.** `cs-write` writes the literal form, always with the zone, so the result reads back as the same point in time: `#date[2024-01-15T10:30 Europe/Zurich]`. Seconds and fractions appear only when they are non-zero, and the time only when it is not midnight. `cs-display` and `&` use the readable form without prefix and zone: `"Due: " & due` is `"Due: 2024-03-31"`.
-- **Not literals.** Date literals are primary expressions, not `Literal`s: they create a new date-time object when evaluated and cannot be quoted. In patterns they are written as value patterns: `case (#date[2024-01-01]): …`. As map keys they are parenthesized: `[(#date[2024-01-01]): "New Year"]`.
+- **Not literals.** Date literals are primary expressions, not `Literal`s: they create a new date-time object when evaluated and cannot be quoted. In patterns they are written as value patterns: `case (#date[2024-01-01]): …`. As map keys they are written as they are: `[#date[2024-01-01]: "New Year"]`.
 - **Arithmetic** (decided). `+` and `-` do not accept dates; `d + 7` is an error naming both operands. Dates are shifted with `date-time-add(d, 7)` (days, with optional hours, minutes and seconds) and compared in time with `date-time-diff-seconds(d2, d1)`. Arithmetic operators therefore stay plain numeric procedures.
 - **No other time literals** (decided). There are no literals for durations or times of day; durations are numbers of seconds, and times of day are date-times or numbers, built with ordinary functions.
 - **Tables.** Date literals fit into table literals: `#table[day: date, amount; #date[2024-01-15], 120]`.
@@ -1216,7 +1239,7 @@ The second milestone (printer, REPL and datatype member access) adds these point
 - **Complex numbers.** LispKit's complex numbers are always inexact, so their parts are written without a trailing `.0`: `1 + 2i`, as in the F9 table. Parts that are infinite or NaN have no CS literal and fall back to `@(make-rectangular …)`.
 - **Values without CS syntax.** An empty symbol is written as `@(string->symbol "")`; boxes, mutable pairs, procedures and other objects use LispKit's form.
 - **Cycles.** LispKit lists are immutable, so only vectors, records and maps can be cyclic; the printer tracks those on the current path.
-- **Map keys.** Symbol keys are written as identifiers (`` [`in`: 1] ``); booleans, exact numbers, finite floats, characters and strings as literals; all other keys in parentheses.
+- **Map keys.** Keys are written like values: symbols as names (`` [`in`: 1] ``), other keys in their written form (`[[1, 2]: 3]`).
 - **REPL.** `CSRepl` prints nothing for input that ends in a definition or an import; LispKit itself returns the defined name. An empty line ends incomplete input, which then reports its syntax error.
 - **Datatype members (F10).** `member-ref` finds the type's registry entry through the value's type tag; the error for a missing member names the variant.
 

@@ -701,8 +701,8 @@ which the missing quantity is void. Both are handled by `numbers`, which skips v
 ### Step 2: functions for the formulas
 
 ```
-prices() := [(p[0]): p[3] for p in self.Products]
-names() := [(p[0]): p[1] for p in self.Products]
+prices() := [p[0]: p[3] for p in self.Products]
+names() := [p[0]: p[1] for p in self.Products]
 
 line-total(order, prices) := match order {
   case [_, sku, quantity, _]: if void?(quantity) then 0 else quantity * prices[sku]
@@ -832,7 +832,7 @@ When the user changes the tax rate in `B4`, only `B11` is recomputed. The test
 ### Step 7: a derived table
 
 ```
-categories := [(p[0]): p[2] for p in self.Products]
+categories := [p[0]: p[2] for p in self.Products]
 per-category := [:]
 for o in self.Orders do {
   category := categories[o[1]]

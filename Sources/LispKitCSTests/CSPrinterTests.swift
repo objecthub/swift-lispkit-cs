@@ -49,7 +49,7 @@ import LispKit
     #expect(try write("true") == "true")
     #expect(try write("false") == "false")
     #expect(try write("{}") == "{}")
-    #expect(try write("'abc") == "'abc")
+    #expect(try write("'abc") == "abc")
     #expect(try write("#\\a") == "#\\a")
     #expect(try write("#\\space") == "#\\space")
     #expect(try write("\"line\\n\\\"q\\\"\"") == "\"line\\n\\\"q\\\"\"")
@@ -72,14 +72,14 @@ import LispKit
   }
 
   @Test func symbols() throws {
-    #expect(try write("'`hello world`") == "'`hello world`")
-    #expect(try write("'`in`") == "'`in`")
-    #expect(try write("'`+`") == "'`+`")
-    #expect(try write("'`1+`") == "'`1+`")
-    #expect(try write("'`a.b`") == "'`a.b`")
-    #expect(try write("'`a\\`b`") == "'`a\\`b`")
-    #expect(try write("'a-b?") == "'a-b?")
-    #expect(try write("'A1") == "'`A1`")
+    #expect(try write("'`hello world`") == "`hello world`")
+    #expect(try write("'`in`") == "`in`")
+    #expect(try write("'`+`") == "`+`")
+    #expect(try write("'`1+`") == "`1+`")
+    #expect(try write("'`a.b`") == "`a.b`")
+    #expect(try write("'`a\\`b`") == "`a\\`b`")
+    #expect(try write("'a-b?") == "a-b?")
+    #expect(try write("'A1") == "`A1`")
   }
 
   @Test func referenceShapedSymbols() throws {
@@ -87,10 +87,10 @@ import LispKit
     // so that the written form reads back with and without references
     let printer = CSPrinter(symbols: self.cs.context.symbols)
     for name in ["A1", "$B$3", "B*", "*3", "self"] {
-      #expect(printer.write(.symbol(self.cs.context.symbols.intern(name))) == "'`\(name)`")
+      #expect(printer.write(.symbol(self.cs.context.symbols.intern(name))) == "`\(name)`")
     }
-    #expect(printer.write(.symbol(self.cs.context.symbols.intern("total"))) == "'total")
-    #expect(printer.write(.symbol(self.cs.context.symbols.intern("A1x"))) == "'A1x")
+    #expect(printer.write(.symbol(self.cs.context.symbols.intern("total"))) == "total")
+    #expect(printer.write(.symbol(self.cs.context.symbols.intern("A1x"))) == "A1x")
   }
 
   @Test func lists() throws {
@@ -100,7 +100,7 @@ import LispKit
     #expect(try write("(1 :: 2) :: 3") == "(1 :: 2) :: 3")
     #expect(try write("[1 :: 2, [3]]") == "[1 :: 2, [3]]")
     #expect(try write("[1, 2] :: 3") == "[1, 2] :: 3")
-    #expect(try write("'(a (b . c))") == "['a, 'b :: 'c]")
+    #expect(try write("'(a (b . c))") == "[a, b :: c]")
   }
 
   @Test func vectors() throws {
@@ -112,11 +112,33 @@ import LispKit
 
   @Test func maps() throws {
     #expect(try write("[:]") == "[:]")
-    #expect(try write("[b: 2, a: 1]") == "[a: 1, b: 2]")
-    #expect(try write("[\"b\": 2, a: 1, ([1, 2]): 3, 2: 'x, true: 0, false: 1, 1.5: 2]") ==
-            "[false: 1, true: 0, 1.5: 2, 2: 'x, \"b\": 2, a: 1, ([1, 2]): 3]")
-    #expect(try write("[`in`: 1]") == "[`in`: 1]")
-    #expect(try write("[k: [x: 1]]") == "[k: [x: 1]]")
+    #expect(try write("['b: 2, 'a: 1]") == "[a: 1, b: 2]")
+    let mixed = "[\"b\": 2, 'a: 1, [1, 2]: 3, 2: 'x, true: 0, false: 1, 1.5: 2]"
+    #expect(try write(mixed) == "[false: 1, true: 0, 1.5: 2, 2: x, \"b\": 2, a: 1, [1, 2]: 3]")
+    #expect(try write("['`in`: 1, ['k: 'v]: [:]]") == "[`in`: 1, [k: v]: [:]]")
+    #expect(try write("['`in`: 1]") == "[`in`: 1]")
+    #expect(try write("['k: ['x: 1]]") == "[k: [x: 1]]")
+  }
+
+  /// Quoted list and map literals [D11]: the written form of data, quoted, evaluates to an
+  /// equal value.
+  @Test func quotedData() throws {
+    #expect(try write("'[a, b, c]") == "[a, b, c]")
+    #expect(try write("['a, 'b, 'c]") == "[a, b, c]")
+    #expect(try write("'[a: 1, b: [x, y], \"s\": -2.5]") == "[\"s\": -2.5, a: 1, b: [x, y]]")
+    #expect(try write("'[[:], #[a, 1], [], true, #\\x, [quote, q]]") ==
+            "[[:], #[a, 1], [], true, #\\x, [quote, q]]")
+    let data = ["[\"b\": 2, 'a: 1, [1, 2]: 3, 2: 'x, true: 0, false: 1, 1.5: 2]",
+                "'(a (b . c))", "'[(1 :: 2) :: 3, x :: y :: z]", "['`in`: 1, ['k: 'v]: [:]]",
+                "#['a, ['b, \"c\"]]", "'[`hello world`, `if`, `A1`]"]
+    for source in data {
+      let written = try write(source)
+      #expect(try write("'" + written) == written)
+      #expect(try write("('\(written)) == \(source)") == "true")
+    }
+    // Maps and vectors of quoted data are created fresh and are mutable
+    #expect(try write("f() := '[a: 1, v: #[x]]\nm := f()\nm.a = 2\nm.v[0] = 'y\n[m, f()]") ==
+            "[[a: 2, v: #[y]], [a: 1, v: #[x]]]")
   }
 
   @Test func recordsAndDatatypes() throws {
@@ -136,7 +158,7 @@ import LispKit
 
   @Test func cycles() throws {
     #expect(try write("v := #[1, 2]\nv[0] = v\nv") == "#[#<cycle>, 2]")
-    #expect(try write("m := [a: 1]\nm.a = m\nm") == "[a: #<cycle>]")
+    #expect(try write("m := ['a: 1]\nm.a = m\nm") == "[a: #<cycle>]")
     // Shared, non-cyclic structure is written in full
     #expect(try write("w := #[1]\n#[w, w]") == "#[#[1], #[1]]")
   }
@@ -164,7 +186,7 @@ import LispKit
   }
 
   @Test func preludeProcedures() throws {
-    #expect(try display("cs-string([b: \"x\", a: 'y])") == "[a: 'y, b: \"x\"]")
+    #expect(try display("cs-string(['b: \"x\", 'a: 'y])") == "[a: y, b: \"x\"]")
     #expect(try display("\"Due: \" & #date[2024-03-31 Europe/Zurich]") == "Due: 2024-03-31")
     _ = try self.cs.eval(program: "cs-write([1, 2i])\ncs-display(\"!\")", in: self.env)
     #expect(self.delegate.output == "[1, 2i]!")
@@ -195,7 +217,7 @@ import LispKit
     let repl = CSRepl(cs: self.cs, env: self.env)
     #expect(repl.evaluate(line: "x := 20") == .value(nil))
     #expect(repl.evaluate(line: "x + 1") == .value("21"))
-    #expect(repl.evaluate(line: "[\"a\", 'b]") == .value("[\"a\", 'b]"))
+    #expect(repl.evaluate(line: "[\"a\", 'b]") == .value("[\"a\", b]"))
     #expect(repl.evaluate(line: "values(1, 2)") == .value("(1, 2)"))
     #expect(repl.evaluate(line: "f(n) := {") == .incomplete)
     #expect(repl.isContinuing)

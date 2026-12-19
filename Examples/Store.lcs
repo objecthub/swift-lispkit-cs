@@ -25,8 +25,8 @@ sum(xs) := { s := 0; for x in numbers(xs) do s = s + x; s }
 // 2. Functions that the formulas of the sheet call. `self` is the sheet of the formula
 //    being evaluated, so they work for any sheet with the tables `Products` and `Orders`.
 
-prices() := [(p[0]): p[3] for p in self.Products]
-names() := [(p[0]): p[1] for p in self.Products]
+prices() := [p[0]: p[3] for p in self.Products]
+names() := [p[0]: p[1] for p in self.Products]
 
 line-total(order, prices) := match order {
   case [_, sku, quantity, _]: if void?(quantity) then 0 else quantity * prices[sku]
@@ -78,7 +78,7 @@ for (id, label) in A8:A14 do {
 
 // 7. A derived table: revenue per category, sorted
 
-categories := [(p[0]): p[2] for p in self.Products]
+categories := [p[0]: p[2] for p in self.Products]
 per-category := [:]
 for o in self.Orders do {
   category := categories[o[1]]

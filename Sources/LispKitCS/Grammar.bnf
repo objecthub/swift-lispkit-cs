@@ -679,7 +679,7 @@ ForFilter             = 'if' Condition
 ;;   [x * x for x in xs if odd?(x)]              list
 ;;   #[f(x) for x in xs]                         growable vector
 ;;   #u8[b for b in bytes while b != 0]          bytevector
-;;   [(k): v for (k, v) in table if v > 0]       map (an identifier key would be a symbol)
+;;   [k: v for (k, v) in table if v > 0]         map
 ;;   [[x, y] for x in xs for y in ys]            nested iteration
 ;;   [xs... for xs in xss]                       spread elements are appended (flattening)
 ;;   sum(x * x for x in xs)                      generator argument: sum([x * x for x in xs])
@@ -843,16 +843,14 @@ Element               = Expression
                       | Expression '...'
 
 ;; Maps [D10] are mutable `equal?`-based hashtables (keys are not compared with `cs-equal?`,
-;; so `1` and `1.0` are different keys); their entry order is unspecified. An identifier
-;; key denotes a symbol; other expressions can be used as keys if parenthesized: `[(k): v]`.
+;; so `1` and `1.0` are different keys); their entry order is unspecified. Keys are
+;; expressions like values: `[k: v]` uses the value of `k`, and symbol keys are quoted, as in
+;; `['width: 3, 'height: 4]`.
 ;;   (alist->equal-hashtable (list (cons key value) ...))
 Map                   = '[' ':' ']'                                 ; empty map
                       | '[' Mapping ( ',' Mapping )* ','? ']'
                       | '[' Mapping Comprehension ']'
-Mapping               = MapKey ':' Expression
-MapKey                = ident                                       ; 'ident
-                      | Literal
-                      | '(' Expression ')'
+Mapping               = Expression ':' Expression
 
 ;; Switch [D7]: the subject is evaluated once and compared with `cs-equal?`; a case
 ;; matches if any of its labels matches. Without `default`, an unmatched switch is void.
@@ -918,10 +916,30 @@ TableRows             = TableRow ( ';' TableRow )* ';'?
                       | Element Comprehension
 TableRow              = Element ( ',' Element )* ','?
 
-;; Quote [D11]
+;; Quote [D11]. A quoted list, map or vector literal contains data, not expressions:
+;; identifiers (and, with references enabled, references) are symbols, and nested
+;; collections are data, too. `'[a, b: [1, 2]]` is a map with the keys 'a and 'b. Lists
+;; and pairs of data are constants; maps and vectors are created fresh, like the maps and
+;; vectors of other literals, since they are mutable. Quotes within quoted data are errors,
+;; since identifiers already are symbols there:
+;;   '[a, [1, "s"], b :: c]    (quote (a (1 "s") (b . c)))
+;;   '[a: 1, b: [x, y]]        (alist->equal-hashtable (list (cons 'a 1) (cons 'b '(x y))))
+;; The CS printer writes data in this form without the quote [F9].
 Quote                 = "'" ident                                   ; (quote sym)
                       | "'" Literal                                 ; literal
                       | "'(" SExprList ')'                          ; (quote (datum ...))
+                      | "'" DataCollection
+DataCollection        = '[' ( Data ( ',' Data )* ','? )? ']'
+                      | '[' ':' ']'
+                      | '[' DataEntry ( ',' DataEntry )* ','? ']'
+                      | '#[' ( Data ( ',' Data )* ','? )? ']'
+DataEntry             = Data ':' Data
+Data                  = SimpleData ( '::' Data )?                   ; (d . d)
+SimpleData            = ident | cellref | colref | rowref | range   ; symbol
+                      | Literal
+                      | ( '-' | '+' ) number                        ; no space after the sign
+                      | DataCollection
+                      | '(' Data ')'
 
 ;; The content of an R7RS list (Part 3), scanned in s-expression mode [L7].
 SExprList             = datum*

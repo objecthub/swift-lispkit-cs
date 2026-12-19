@@ -77,6 +77,6 @@ display("words starting with a vowel: " &
 // An index of the different words by their first letter: a map comprehension that maps
 // every initial to the sorted list of words starting with it
 vocabulary := sort((a, b) => a < b, unique(ws))
-index := [(c): [w for w in vocabulary if w[0] == c] for c in unique([w[0] for w in ws])]
+index := [c: [w for w in vocabulary if w[0] == c] for c in unique([w[0] for w in ws])]
 for c in sort((a, b) => a < b, [c for (c, _) in index]) do
   display(char-upcase(c) & ": " & index[c] & "\n")

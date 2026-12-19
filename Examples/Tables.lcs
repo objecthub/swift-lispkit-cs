@@ -69,11 +69,11 @@ show("Monthly revenue", monthly)
 
 // Data-frame procedures work on tables, too: revenue per product
 per-product := data-frame-aggregate(complete, "product",
-                                    [['n, 'count], ['revenue, 'sum, "total"]])
+                                    '[[n, count], [revenue, sum, "total"]])
 show("Per product", per-product)
 
 // Tables are immutable values; `&` appends the rows of tables with the same columns
-q1 := table-select(orders, ['id, 'region])
+q1 := table-select(orders, '[id, region])
 q2 := #table[id: integer, region; 9, "West"; 10, {}]
 show("All regions", [r[1] for r in q1 & q2])
 show("Unchanged", table-size(q1))

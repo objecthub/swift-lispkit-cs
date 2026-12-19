@@ -78,7 +78,7 @@ import LispKit
     #expect(try run("1 == 1.0") == "#t")
     #expect(try run("[1, 2] == [1.0, 2]") == "#t")
     #expect(try run("#[1, 2] == @(vector 1 2)") == "#t")
-    #expect(try run("[a: 1] == [a: 1.0]") == "#t")
+    #expect(try run("['a: 1] == ['a: 1.0]") == "#t")
     #expect(try run("\"a\" != \"b\"") == "#t")
     #expect(try run("1 < 2.5 < 3") == "#t")
     #expect(try run("1 < 3 <= 2") == "#f")
@@ -101,13 +101,13 @@ import LispKit
     #expect(try run("xs := [1, 2, 3]\nxs[1]") == "2")
     #expect(try run("v := #[1, 2, 3]\nv[0] = 10\nv[0] + v[2]") == "13")
     #expect(try run("\"abc\"[2]") == "#\\c")
-    #expect(try run("m := [a: 1, \"b\": 2]\nm.a + m[\"b\"]") == "3")
+    #expect(try run("m := ['a: 1, \"b\": 2]\nm.a + m[\"b\"]") == "3")
     #expect(try run("m := [:]\nm.x = 5\nm[\'x] = m.x + 1\nm.x") == "6")
     #expect(try run("multi-ref([1], 5, 0)") == "0")
     #expect(fails("[1, 2][2]"))
     #expect(fails("[1, 2][-1]"))
     #expect(fails("xs := [1]\nxs[0] = 2"))
-    #expect(fails("[a: 1].b"))
+    #expect(fails("['a: 1].b"))
   }
 
   @Test func collections() throws {
@@ -116,7 +116,7 @@ import LispKit
     #expect(try run("#[x for x from 0 below 3] == #[0, 1, 2]") == "#t")
     #expect(try run("#u8[x for x from 1 to 3]") == "#u8(1 2 3)")
     #expect(try run("[xs... for xs in [[1, 2], [3]]]") == "(1 2 3)")
-    #expect(try run("m := [(x): x * x for x from 1 to 3]\nm[3]") == "9")
+    #expect(try run("m := [x: x * x for x from 1 to 3]\nm[3]") == "9")
     #expect(try run("length(x for x in [1, 2, 3] if x > 1)") == "2")
     #expect(try run("[c for c in \"abc\"]") == "(#\\a #\\b #\\c)")
     #expect(try run("[1, [2, 3]..., 4]") == "(1 2 3 4)")
@@ -131,7 +131,7 @@ import LispKit
                     "s = s + x }\ns") == "3")
     #expect(try run("s := 0\nfor x in [5, 6, 1, 7] while x > 2 do s = s + x\ns") == "11")
     #expect(try run("s := 0\nfor p = 1 then p * 2 until p > 100 do s = s + p\ns") == "127")
-    #expect(try run("s := 0\nfor (k, v) in [a: 1, b: 2] do s = s + v\ns") == "3")
+    #expect(try run("s := 0\nfor (k, v) in ['a: 1, 'b: 2] do s = s + v\ns") == "3")
     #expect(try run("i := 0\nwhile i < 5 do i = i + 1\ni") == "5")
     #expect(try run("i := 0\nwhile true unless brk do { i = i + 1; if i == 3 then brk() }\ni") ==
             "3")
@@ -239,7 +239,7 @@ import LispKit
 
   @Test func printing() throws {
     #expect(try run("cs-string([1, \"a\", 'b, #[true], 1 :: 2])") ==
-            "\"[1, \\\"a\\\", 'b, #[true], 1 :: 2]\"")
+            "\"[1, \\\"a\\\", b, #[true], 1 :: 2]\"")
     _ = try run("cs-display(\"hi\")\ncs-write(\"hi\")")
     #expect(self.delegate.output == "hi\"hi\"")
   }
@@ -373,7 +373,7 @@ import LispKit
             "#table[a: integer, b: double, c]")
     #expect(try written("#table[a: string, b; {}, 1]") == "#table[a: string, b; {}, 1]")
     #expect(try written("#table[o: object, \"first name\", `if`; ['k :: 1], \"A\", 2]") ==
-            "#table[o: object, \"first name\", \"if\"; ['k :: 1], \"A\", 2]")
+            "#table[o: object, \"first name\", \"if\"; [k :: 1], \"A\", 2]")
     #expect(try written("#table[d: date; #date[2024-01-15T10:30 Europe/Zurich]] == " +
                         "#table[d; #date[2024-01-15T10:30 Europe/Zurich]]") == "true")
     // The REPL writes one row per line and abbreviates long tables
@@ -404,7 +404,7 @@ import LispKit
             == "[true, false, 3, [\"name\", \"age\"]]")
     #expect(try written("table-rows(people)") ==
             "[[\"Alice\", 34], [\"Bob\", {}], [\"Carol\", 29]]")
-    #expect(try written("make-table(['a, \"b\"], [[1, 2], #[3, 4]], [a: 'double])") ==
+    #expect(try written("make-table(['a, \"b\"], [[1, 2], #[3, 4]], ['a: 'double])") ==
             "#table[a, b; 1.0, 2; 3.0, 4]")
     #expect(try written("table-filter(people, r => r[1] != {} && r[1] > 30)") ==
             "#table[name, age; \"Alice\", 34]")
@@ -418,7 +418,7 @@ import LispKit
             "\"Carol\", 29, {}]")
     #expect(try written("table-append(people, table-filter(people, r => r[1] == 29))") ==
             "#table[name, age; \"Alice\", 34; \"Bob\", {}; \"Carol\", 29; \"Carol\", 29]")
-    #expect(fails("make-table([\"a\"], [[1]], [a: 'float])"))
+    #expect(fails("make-table([\"a\"], [[1]], ['a: 'float])"))
     #expect(fails("table-with-column(people, \"x\", [false, 1, 2])"))
   }
 
@@ -600,7 +600,7 @@ import LispKit
       p := Point(3, 4)
       [size(Node(Leaf(), 1, Node(Leaf(), 2, Leaf()))), total,
        [x * x for x in [1, 2, 3, 4] if x != 2], try 1 / 0 catch e => "caught",
-       [a: 1, b: 2]['b], p.x + p.y, "ab" & "cd", 2 < 3, #date[2026-12-18T12:00Z]]
+       ['a: 1, 'b: 2]['b], p.x + p.y, "ab" & "cd", 2 < 3, #date[2026-12-18T12:00Z]]
       """
     #expect(try cs.printer.write(cs.eval(program: program)) ==
               "[2, 6, [1, 9, 16], \"caught\", 2, 7, \"abcd\", true, #date[2026-12-18T12:00Z]]")

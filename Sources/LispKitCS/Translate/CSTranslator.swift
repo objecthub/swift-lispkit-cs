@@ -81,6 +81,52 @@ public final class CSTranslator {
     return self.list([self.c("quote"), expr])
   }
 
+  /// Translates quoted data [D11]: data without maps and vectors are a quoted constant;
+  /// maps and vectors are created fresh, like the maps and vectors of literals.
+  private func translate(datum: CSDatum) -> Expr {
+    if let constant = self.constant(datum) {
+      return self.quote(constant)
+    }
+    switch datum {
+      case .constant(let expr):
+        return self.quote(expr)
+      case .list(let data):
+        return self.list([self.c("list")] + data.map(self.translate(datum:)))
+      case .pair(let head, let tail):
+        return self.call("cons", self.translate(datum: head), self.translate(datum: tail))
+      case .vector(let data):
+        return self.list([self.c("gvector")] + data.map(self.translate(datum:)))
+      case .map(let entries):
+        let pairs = entries.map { self.call("cons", self.translate(datum: $0.0),
+                                            self.translate(datum: $0.1)) }
+        return self.call("alist->equal-hashtable", self.list([self.c("list")] + pairs))
+    }
+  }
+
+  /// Returns the constant that `datum` denotes, or nil if it contains a map or a vector.
+  private func constant(_ datum: CSDatum) -> Expr? {
+    switch datum {
+      case .constant(let expr):
+        return expr
+      case .list(let data):
+        var exprs: [Expr] = []
+        for d in data {
+          guard let expr = self.constant(d) else {
+            return nil
+          }
+          exprs.append(expr)
+        }
+        return self.list(exprs)
+      case .pair(let head, let tail):
+        guard let car = self.constant(head), let cdr = self.constant(tail) else {
+          return nil
+        }
+        return .pair(car, cdr)
+      case .vector(_), .map(_):
+        return nil
+    }
+  }
+
   private func string(_ str: String) -> Expr {
     return .makeString(str)
   }
@@ -281,6 +327,8 @@ public final class CSTranslator {
         return self.u(name)
       case .quote(let datum, _):
         return self.quote(datum)
+      case .quotedData(let datum, _):
+        return self.translate(datum: datum)
       case .sexpr(let datum, _):
         return datum
       case .date(let date, _):
@@ -368,7 +416,7 @@ public final class CSTranslator {
       case .comprehension(let kind, let elem, let headers, _):
         return self.comprehension(kind, elem, headers)
       case .map(let entries, _):
-        let pairs = entries.map { self.call("cons", self.translate(key: $0.0),
+        let pairs = entries.map { self.call("cons", self.translate($0.0),
                                             self.translate($0.1)) }
         return self.call("alist->equal-hashtable", self.list([self.c("list")] + pairs))
       case .mapComprehension(let key, let value, let headers, _):
@@ -483,15 +531,6 @@ public final class CSTranslator {
       return self.list([self.c("apply"), fun] + args.map(self.element))
     }
     return self.call("apply", fun, self.listExpr(args))
-  }
-
-  private func translate(key: CSMapKey) -> Expr {
-    switch key {
-      case .symbol(let name):
-        return self.quote(self.u(name))
-      case .expr(let expr):
-        return self.translate(expr)
-    }
   }
 
   // MARK: - Assignments [D9, F3, F4]
@@ -673,11 +712,11 @@ public final class CSTranslator {
                      self.loops(headers, body: add), result)
   }
 
-  private func mapComprehension(_ key: CSMapKey,
+  private func mapComprehension(_ key: CSExpr,
                                 _ value: CSExpr,
                                 _ headers: [CSForHeader]) -> Expr {
     let acc = self.gensym("acc")
-    let add = self.call("hashtable-set!", acc, self.translate(key: key), self.translate(value))
+    let add = self.call("hashtable-set!", acc, self.translate(key), self.translate(value))
     return self.call("let", self.list([self.list([acc, self.call("make-equal-hashtable")])]),
                      self.loops(headers, body: add), acc)
   }

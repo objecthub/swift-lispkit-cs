@@ -11,11 +11,13 @@ import LispKit
 import NumberKit
 
 ///
-/// `CSPrinter` writes values in CS syntax [F9]. The written form of a value is a CS
-/// expression that evaluates to an equal value (`cs-equal?`), wherever such an expression
-/// exists. The display form differs from the written form only at the top level: strings,
-/// characters and symbols are shown without quotes, void as the empty string, and
-/// date-times in their readable form [F13].
+/// `CSPrinter` writes values in CS syntax [F9]. As in LispKit, symbols are written as names,
+/// also within collections: `[a, b: 1]`. The written form of data (symbols, literals, and
+/// lists, maps and vectors of data) is a quoted literal without its `'` [D11]: `'[a, b: 1]`
+/// evaluates to an equal value. Other values are written as the CS expression that creates
+/// them, wherever one exists, e.g. `Point(3, 4)` and `#date[2026-12-19]`. The display form
+/// differs from the written form only at the top level: strings and characters are shown
+/// without quotes, void as the empty string, and date-times in their readable form [F13].
 ///
 /// Whether a symbol needs backquotes is decided by the CS scanner itself, so the printer
 /// and the parser agree on what a plain identifier is.
@@ -95,7 +97,9 @@ public final class CSPrinter {
       case .char(_), .string(_):
         out += expr.description
       case .symbol(let sym):
-        out += "'" + self.identifier(sym.identifier)
+        // Like LispKit, symbols are written as names; `'` before the written form of data
+        // (symbols, literals, lists, maps and vectors of data) gives a quoted literal [D11]
+        out += self.identifier(sym.identifier)
       case .pair(_, _):
         self.writeList(expr, into: &out, path: &path)
       case .bytes(let bytes):
@@ -291,28 +295,13 @@ public final class CSPrinter {
       if i > 0 {
         out += ", "
       }
-      self.writeKey(entry.key, into: &out, path: &path)
+      // Keys are written like other values, which reads back since keys are expressions,
+      // e.g. symbols as 'name [D10]
+      self.write(entry.key, into: &out, path: &path)
       out += ": "
       self.write(entry.value, into: &out, path: &path)
     }
     out += "]"
-  }
-
-  /// Writes a map key: identifiers and literals as they are, everything else in
-  /// parentheses [D10].
-  private func writeKey(_ key: Expr, into out: inout String, path: inout Set<ObjectIdentifier>) {
-    switch key {
-      case .symbol(let sym):
-        out += self.identifier(sym.identifier)
-      case .true, .false, .char(_), .string(_), .fixnum(_), .bignum(_), .rational(_, _):
-        self.write(key, into: &out, path: &path)
-      case .flonum(let num) where num.isFinite:
-        self.write(key, into: &out, path: &path)
-      default:
-        out += "("
-        self.write(key, into: &out, path: &path)
-        out += ")"
-    }
   }
 
   /// Keys are sorted by kind (booleans, real numbers, characters, strings, symbols, other

@@ -5,8 +5,9 @@
 true, false, #\a, #\space           [true, false, #\a, #\space]
 "tab:\t, quote:\""                  "tab:\t, quote:\""
 "a long \ (line break) string"      "a long string"
-'symbol, '`hello world`             ['symbol, '`hello world`]
+'symbol, '`hello world`             [symbol, `hello world`]
 '(1 (2 . 3) "s" #(4))               [1, 2 :: 3, "s", #[4]]
+'[a, 1 :: 2, [b: [c, "d"]]]         [a, 1 :: 2, [b: [c, "d"]]]
 #date[2026-07-04T12:30Z]            #date[2026-07-04T12:30Z]
 {}                                  {}
 
@@ -57,9 +58,9 @@ weekday('sun), weekday('mon)        ["weekend", "workday"]
 for x in [1, 2, 3]                  [1, 2, 3]
 for c in "abc"                      [#\a, #\b, #\c]
 for i from 1 to 10 by 3             [1, 4, 7, 10]
-for i from 0, x in ['a, 'b, 'c]     [[0, 'a], [1, 'b], [2, 'c]]
+for i from 0, x in '[a, b, c]       [[0, a], [1, b], [2, c]]
 for x in [5, 3, 8, 1] until x == 8  [5, 3]
-for (k, v) in [a: 1]                [['a, 1]]
+for (k, v) in ['a: 1]               [[a, 1]]
 ... unless stop do ... stop()       [1, 2, 3]
 
 // Collections
@@ -68,8 +69,8 @@ v after v[0] = 100                  #[100, 2, 3]
 #[1] & #[2, 3]                      #[1, 2, 3]
 #u8[1, 2, 255]                      #u8[1, 2, 255]
 [0, ys..., 40]                      [0, 10, 20, 30, 40]
-m.name, m[2], m["key"]              ["Ada", "two", 'value]
-m after m.year = 1816               [2: "two", "key": 'value, name: "Ada", year: 1816]
+m.name, m[2], m["key"]              ["Ada", "two", value]
+m after m.year = 1816               [2: "two", "key": value, name: "Ada", year: 1816]
 [:]                                 [:]
 
 // Comprehensions
@@ -77,7 +78,7 @@ m after m.year = 1816               [2: "two", "key": 'value, name: "Ada", year:
 [[x, y] for x in [1, 2] for y in "ab"]  [[1, #\a], [1, #\b], [2, #\a], [2, #\b]]
 [xs... for xs in [[1, 2], [3]]]     [1, 2, 3]
 #[i for i from 1 to 5]              #[1, 2, 3, 4, 5]
-[(x): x * x for x in [1, 2, 3]]     [1: 1, 2: 4, 3: 9]
+[x: x * x for x in [1, 2, 3]]       [1: 1, 2: 4, 3: 9]
 list->string(char-upcase(c) for c in "cs")  "CS"
 
 // Records and datatypes
@@ -102,7 +103,7 @@ describe(#\x)                       "something else: #\\x"
 
 // Errors
 try 1 / 0 catch e => ...            "caught: division by zero"
-try throw 'oops catch e => e        'oops
+try throw 'oops catch e => e        oops
 catch e if number?(e) => ...        "code 404"
 try 1 finally cleaned-up = true     1
 cleaned-up                          true

@@ -16,7 +16,7 @@ import lispkit.base
 // Returns the vertices of `graph` in topological order. Throws `['cycle, v]` if the graph
 // has a cycle through vertex `v`.
 topological-sort(graph) := {
-  edges := [(u): vs for (u, vs) in graph]
+  edges := [u: vs for (u, vs) in graph]
   state := [:]                                  // vertex => 'active or 'done
   sorted := []
   // Depth-first search; a vertex is added to `sorted` after all vertices it points to

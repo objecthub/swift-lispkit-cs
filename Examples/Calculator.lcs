@@ -146,7 +146,7 @@ show(e, level = 0) := {
 
 // ---- Evaluation ------------------------------------------------------------------------
 
-functions := [sin: sin, cos: cos, exp: exp, log: log, sqrt: sqrt]
+functions := ['sin: sin, 'cos: cos, 'exp: exp, 'log: log, 'sqrt: sqrt]
 
 // Evaluates `e`; `env` maps variable names to values
 evaluate(e, env) := match e {
@@ -218,7 +218,7 @@ for formula in ["3 * x ^ 2 + 2 * x - 1", "sin(x) * cos(x)", "x / (1 + x ^ 2)",
   d := simplify(derive(e, 'x))
   display("f(x)  = " & show(e) & "\n")
   display("f'(x) = " & show(d) & "\n")
-  display("f(2)  = " & evaluate(e, [x: 2.0]) & ", f'(2) = " & evaluate(d, [x: 2.0]) & "\n\n")
+  display("f(2)  = " & evaluate(e, ['x: 2.0]) & ", f'(2) = " & evaluate(d, ['x: 2.0]) & "\n\n")
 }
 
 // Expression trees print as constructor calls; `==` compares them structurally
@@ -229,7 +229,7 @@ display("parse(\"2 * x\") == Mul(Num(2), Var('x)): " & (parse("2 * x") == Mul(Nu
 
 // Errors are thrown as strings
 for formula in ["2 * (x + 1)", "2 * (x + 1", "2 $ 3", "1 + y"] do {
-  result := try formula & " = " & evaluate(parse(formula), [x: 1])
+  result := try formula & " = " & evaluate(parse(formula), ['x: 1])
             catch err if string?(err) => formula & ": " & err
   display(result & "\n")
 }

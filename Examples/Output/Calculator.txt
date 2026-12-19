@@ -18,7 +18,7 @@ f(x)  = sqrt(1 - x) - (x - 1) * 2
 f'(x) = (-1) / (2 * sqrt(1 - x)) - 2
 f(2)  = -2 + 1i, f'(2) = -2 + 0.5i
 
-Mul(Var('a), Add(Var('b), Num(1)))
+Mul(Var(a), Add(Var(b), Num(1)))
 parse("2 * x") == Mul(Num(2), Var('x)): true
 2 * (x + 1) = 4
 2 * (x + 1: expected )

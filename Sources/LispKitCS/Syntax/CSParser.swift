@@ -1253,9 +1253,139 @@ public final class CSParser {
       case .keyword where token.text == "true" || token.text == "false":
         self.advance()
         return .literal(token.text == "true" ? .true : .false, quote.pos)
+      case .punct where token.text == "[" || token.text == "#[":
+        return .quotedData(try self.parseDatum(), quote.pos)
       default:
-        throw self.expected("a symbol or a literal after `'`")
+        throw self.expected("a symbol, a literal, `[` or `#[` after `'`")
     }
+  }
+
+  /// Parses a datum of a quoted list or map literal [D11]: identifiers are symbols, and
+  /// lists, maps and vectors contain data. `::` builds pairs, as in expressions.
+  private func parseDatum() throws -> CSDatum {
+    let head = try self.parseSimpleDatum()
+    if self.current.isPunct("::") {
+      self.checkW1(self.advance())
+      return .pair(head, try self.parseDatum())
+    }
+    return head
+  }
+
+  private func parseSimpleDatum() throws -> CSDatum {
+    let token = self.current
+    switch token.kind {
+      case .ident:
+        self.advance()
+        return .constant(.symbol(self.symbols.intern(token.text)))
+      case .reference:
+        // With references enabled, `A1` in data is the symbol `A1`
+        self.advance()
+        return .constant(.symbol(self.symbols.intern(token.lexeme)))
+      case .number, .string, .char, .boolean:
+        self.advance()
+        return .constant(token.value!)
+      case .keyword where token.text == "true" || token.text == "false":
+        self.advance()
+        return .constant(token.text == "true" ? .true : .false)
+      case .quotedList:
+        // A quote within quoted data is almost certainly a mistake [D11]
+        self.error("quoted data cannot contain a quote; write the list as `[...]`", at: token)
+        self.advance()
+        return .constant(token.value!)
+      case .punct:
+        switch token.text {
+          case "-", "+":
+            self.advance()
+            guard self.current.kind == .number, !token.spaceAfter else {
+              throw self.expected("a number after `\(token.text)` in quoted data")
+            }
+            let number = self.advance()
+            if token.text == "+" {
+              return .constant(number.value!)
+            }
+            guard let value = self.scanner.negatedNumber(number.lexeme) else {
+              throw self.expected("a number after `-` in quoted data")
+            }
+            return .constant(value)
+          case "'":
+            // A quote within quoted data is almost certainly a mistake [D11]
+            self.advance()
+            let next = self.current
+            if next.kind == .ident || next.kind == .reference {
+              self.error("`\(next.lexeme)` is already a symbol in quoted data; remove the `'`",
+                         at: token)
+            } else {
+              self.error("quoted data cannot contain a quote; remove the `'`", at: token)
+            }
+            return try self.parseSimpleDatum()
+          case "[":
+            self.advance()
+            self.open(false)
+            if self.current.isPunct("]") {
+              self.advance()
+              self.close()
+              return .list([])
+            }
+            if self.current.isPunct(":") && self.peek().isPunct("]") {
+              self.advance()
+              self.advance()
+              self.close()
+              return .map([])
+            }
+            let first = try self.parseDatum()
+            if self.current.isPunct(":") {
+              self.advance()
+              var entries = [(first, try self.parseDatum())]
+              while self.current.isPunct(",") {
+                self.advance()
+                if self.current.isPunct("]") {
+                  break
+                }
+                let key = try self.parseDatum()
+                try self.expectPunct(":")
+                entries.append((key, try self.parseDatum()))
+              }
+              try self.closeBracket("]")
+              return .map(entries)
+            }
+            return .list(try self.parseData(first, end: "]"))
+          case "(":
+            self.advance()
+            self.open(false)
+            let datum = try self.parseDatum()
+            try self.closeBracket(")")
+            return datum
+          case "#[":
+            self.advance()
+            self.open(false)
+            if self.current.isPunct("]") {
+              self.advance()
+              self.close()
+              return .vector([])
+            }
+            let first = try self.parseDatum()
+            return .vector(try self.parseData(first, end: "]"))
+          default:
+            break
+        }
+      default:
+        break
+    }
+    throw self.expected("a symbol, a literal, a list, a map or a vector in quoted data")
+  }
+
+  /// Parses the remaining data of a list or vector after `first`, and its closing bracket.
+  private func parseData(_ first: CSDatum, end: String) throws -> [CSDatum] {
+    var data = [first]
+    while self.current.isPunct(",") {
+      self.advance()
+      if self.current.isPunct(end) {
+        break
+      }
+      data.append(try self.parseDatum())
+    }
+    try self.closeBracket(end)
+    return data
   }
 
   /// Parses `'(' Arguments? ')'` and decides between grouping, multiple values, lambda
@@ -1389,40 +1519,15 @@ public final class CSParser {
     return headers
   }
 
-  /// Converts an expression into a map key [D10].
-  private func mapKey(_ expr: CSExpr) -> CSMapKey {
-    switch expr {
-      case .ident(let name):
-        return .symbol(name)
-      case .literal(_, _):
-        return .expr(expr)
-      case .group(let e, _):
-        return .expr(e)
-      case .reference(_, let p):
-        self.error("a reference cannot be a map key; write it as `(ref)`", at: p)
-        return .expr(expr)
-      default:
-        self.error("invalid map key; keys are identifiers, literals or parenthesized " +
-                   "expressions", at: expr.pos)
-        return .expr(expr)
-    }
-  }
-
-  private func parseMap(_ firstKey: CSExpr, _ pos: CSPosition) throws -> CSExpr {
-    let key = self.mapKey(firstKey)
+  /// Parses a map or map comprehension after its first key [D10]. Keys are expressions;
+  /// symbol keys are quoted: `['width: 3]`.
+  private func parseMap(_ key: CSExpr, _ pos: CSPosition) throws -> CSExpr {
     try self.expectPunct(":")
     let value = try self.parseExpression()
     if self.current.isKeyword("for") {
       var headers: [CSForHeader] = []
       while self.current.isKeyword("for") {
         headers.append(try self.parseForHeader())
-      }
-      if case .symbol(let name) = key {
-        let vars = Set(headers.flatMap { $0.clauses.flatMap { CSParser.clauseVariables($0) } })
-        if vars.contains(name.name) {
-          self.warning("the key `\(name.name)` is the symbol '\(name.name); write " +
-                       "`(\(name.name))` to use the value of the loop variable", at: name.pos)
-        }
       }
       try self.closeBracket("]")
       return .mapComprehension(key, value, headers, pos)
@@ -1433,21 +1538,12 @@ public final class CSParser {
       if self.current.isPunct("]") {
         break
       }
-      let keyExpr = try self.parseExpression()
-      let key = self.mapKey(keyExpr)
+      let key = try self.parseExpression()
       try self.expectPunct(":")
       entries.append((key, try self.parseExpression()))
     }
     try self.closeBracket("]")
     return .map(entries, pos)
-  }
-
-  private static func clauseVariables(_ clause: CSForClause) -> [String] {
-    switch clause {
-      case .collection(.single(let n), _, _): return [n.name]
-      case .collection(.pair(let a, let b), _, _): return [a.name, b.name]
-      case .numeric(let n, _, _, _, _, _), .step(let n, _, _, _): return [n.name]
-    }
   }
 
   /// The column types of tables [F11]
