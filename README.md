@@ -204,8 +204,20 @@ LispKit CS:
   definition (⌃⌘J), which select the definition and scroll to it. Run (⌘R) evaluates the script in the workbook's environment, so that formulas
   can call its functions, and recomputes all formulas; `display` output goes to the
   console below the script.
+- Cells can be selected as an area (Shift-click or Shift-arrow keys on macOS, "Extend
+  Selection to Here" in a cell's context menu on iOS). Copy and paste relocate formulas
+  (`CSGridSheet.copy`, `paste`); the clipboard also holds the cells as tab-separated text
+  for other apps. Fill Down (⌘D) and Fill Right (⌘L) copy the first row or column of the
+  selection into the rest.
+- The context menus of the row and column headers, and of cells, insert and delete rows
+  and columns. Formulas in all sheets follow the moved cells, and references to deleted
+  cells become `#REF` (`CSGridSheet.insertRows`, `deleteRows`, …).
+- Define Table… in the Cells menu makes the selected area a named table, whose first row
+  holds the column names (`CSGridSheet.defineTable(named:area:)`); formulas read it as
+  `self.Name`. Tables are tinted in the grid, and grow and shrink with inserted and
+  deleted rows and columns.
 - Save (⌘S) writes the sheets (`CSGridSheet.csv`) and the script back to a workbook's
-  folder.
+  folder. Tables defined in the app are not saved.
 
 ```bash
 xcodebuild build -project LispKitCS.xcodeproj -scheme CSSheets -destination 'platform=macOS' -derivedDataPath build-app
@@ -234,4 +246,5 @@ range and take the focus when the code asks for it, e.g. for go to definition.
 
 The app is a sample, not a spreadsheet product. It evaluates everything on the main
 thread, so a long-running script or formula blocks the UI. Changes to cells cannot be
-undone, and there is no copy and paste of cells and no formatting.
+undone, and there is no formatting. References in the script do not follow inserted and
+deleted rows, only references in formulas do.

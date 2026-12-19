@@ -13,6 +13,17 @@ This document accompanies `Sources/LispKitCS/Grammar.bnf`. Revision 14 encloses 
 
 ## Decision log
 
+### Sheet changes (milestone 10)
+
+| Item | Decision | Where |
+|---|---|---|
+| Invalid references | `#REF` is a reference token for cells that do not exist; it can be qualified (`Data.#REF`) and is written `|#REF|`, `|Data.#REF|` in LispKit syntax, since LispKit's reader ends a symbol at `#`. It translates to `(cs-invalid-reference)`, which raises an error when evaluated; editors mark it with a warning | F5 |
+| Relocation off the sheet | `relocated(columns:rows:)` turns references that leave the sheet into `#REF` instead of throwing | F5 |
+| Inserting and deleting | `CSSheetChange` (insert or delete rows or columns); `CSReference`, `CSArea` and `CSFormula` have `adjusted(for:)`. References follow the cells regardless of `$`; ranges grow and shrink; references whose cells are all deleted become `#REF`. Unqualified references are adjusted only in formulas of the changed sheet, `self.A1` likewise, `Data.A1` where `Data` is the changed sheet | F5 |
+| Programs | References in the program are not adjusted, as macro code in other spreadsheets is not | F12 |
+| Region tables | A named table may be a region of its sheet: `CSSheet.tableArea(named:)` returns its area, header row first, and `table-ref` reads it from the cells like `range->table`, recording the table and its range. Regions follow inserted and deleted rows and columns; deleting the header row removes the table | F12 |
+| Copying cells | `CSGridSheet` implements `copy`, `paste` and `fill`, relocating formulas; `CSCellClip` holds the inputs with their origin and converts to and from TSV | — |
+
 ### After milestone 4
 
 | Item | Decision | Where |

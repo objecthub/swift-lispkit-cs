@@ -447,12 +447,19 @@ public final class CSContext {
         continue
       }
       var sheet: String? = nil
-      if i >= 2 && tokens[i - 1].isPunct(".") && !tokens[i - 1].spaceBefore &&
-         tokens[i - 2].kind == .ident {
-        sheet = tokens[i - 2].lexeme
+      var sheetName: String? = nil
+      var inCurrentSheet = true
+      if i >= 1 && tokens[i - 1].isPunct(".") {
+        // A qualified reference: `Data.A1`, `self.A1` or `expr.A1`
+        inCurrentSheet = i >= 2 && tokens[i - 2].isKeyword("self")
+        if i >= 2 && tokens[i - 2].kind == .ident {
+          sheet = tokens[i - 2].lexeme
+          sheetName = tokens[i - 2].text
+        }
       }
       res.append(CSFormulaReference(reference: ref, offset: start, length: end - start,
-                                    sheet: sheet))
+                                    sheet: sheet, sheetName: sheetName,
+                                    inCurrentSheet: inCurrentSheet))
     }
     return res
   }

@@ -76,6 +76,14 @@ let result = try sheet.result("C2")   // 15.0, depends on Data.A2 and Data.B2
 try sheet.set("C3", to: "#=(* A3 B3)")  // a formula in LispKit syntax: 24
 ```
 
+Formulas keep their references (``CSFormula/references``), so that a host can copy them
+with ``CSFormula/relocated(columns:rows:)`` and adjust them when rows or columns are
+inserted or deleted with ``CSFormula/adjusted(for:sheet:formulaSheet:)``, which takes a
+``CSSheetChange``. References to cells that no longer exist become the invalid reference
+`#REF`. ``CSGridSheet`` implements inserting and deleting, copying, pasting and filling
+cells (``CSCellClip``), and named tables that are regions of the sheet
+(``CSSheet/tableArea(named:)``).
+
 Parsing never throws: ``CSContext/parse(program:)`` returns the syntax tree together with
 all diagnostics, and ``CSParseResult/isIncomplete`` tells a REPL that the input ended in the
 middle of a construct. The `compile` and `eval` methods throw the first error as a LispKit
@@ -151,6 +159,8 @@ references enabled as in that code (``CSContext/currentOptions``).
 - ``CSFormulaResult``
 - ``CSDependency``
 - ``CSReferenceName``
+- ``CSSheetChange``
+- ``CSCellClip``
 - ``CSWorkbook``
 - ``CSGridSheet``
 

@@ -811,6 +811,11 @@ public final class CSScanner {
         var token = self.makeToken(.boolean, lexeme, from: start, pos)
         token.value = .false
         return token
+      case "#REF" where self.referencesEnabled:
+        // An invalid reference, e.g. to deleted cells
+        var token = self.makeToken(.reference, lexeme, from: start, pos)
+        token.reference = .invalid
+        return token
       default:
         let prefixes: Set<Unicode.Scalar> = ["x", "X", "b", "B", "o", "O", "d", "D",
                                               "e", "E", "i", "I"]

@@ -303,7 +303,7 @@ table-size(table-append(sales, sales, sales))  // ⇒ 9
 **`table-ref(sheet, name)`**
 
 Returns the named table `name`, a symbol or string, of the sheet `sheet`; `Data.Sales`
-translates to it. **`range->table(r)`** converts a range of a sheet into a table whose
+translates to it. A table that is a region of the sheet is read from its cells. **`range->table(r)`** converts a range of a sheet into a table whose
 column names are in the first row of the range. Both are described in
 [Sheets.md](Sheets.md).
 

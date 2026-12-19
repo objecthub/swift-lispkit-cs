@@ -21,6 +21,11 @@ struct WorkbookView: View {
   @State private var saveError: String? = nil
   /// The input of the last commit, to keep its error until the input is edited
   @State private var committed: String? = nil
+  /// The input last shown in the formula bar, to tell whether it was edited
+  @State private var shownInput = ""
+  /// Is the name of a new table being entered?
+  @State private var definingTable = false
+  @State private var tableName = ""
 
   init(model: WorkbookModel) {
     self.model = model
@@ -42,7 +47,8 @@ struct WorkbookView: View {
       Divider()
       GridView(model: self.model,
                references: self.formula.isFocused ? self.formula.references : [],
-               onEdit: { self.formula.focus() })
+               onEdit: { self.formula.focus() },
+               onDefineTable: { self.defineTable() })
       Divider()
       self.footer
     }
@@ -52,6 +58,9 @@ struct WorkbookView: View {
     }
     .toolbar {
       ToolbarItemGroup(placement: .primaryAction) {
+        Menu("Cells", systemImage: "tablecells") {
+          CellCommands(model: self.model, onDefineTable: { self.defineTable() })
+        }
         Button("Run Script", systemImage: "play.fill") {
           self.runScript()
         }
@@ -73,16 +82,36 @@ struct WorkbookView: View {
     } message: {
       Text(self.saveError ?? "")
     }
+    .alert("Cannot change the cells", isPresented: .constant(self.model.actionError != nil)) {
+      Button("OK") { self.model.actionError = nil }
+    } message: {
+      Text(self.model.actionError ?? "")
+    }
+    .alert("Define Table", isPresented: self.$definingTable) {
+      TextField("Name", text: self.$tableName)
+      Button("Cancel", role: .cancel) {}
+      Button("Define") {
+        self.model.defineTable(named: self.tableName)
+      }
+    } message: {
+      Text("The selected cells \(self.model.selectedArea.description) become a table. Its first row holds the column names.")
+    }
     .onAppear {
-      self.formula.setText(self.model.input(self.model.selection))
+      self.showInput()
       self.script.setText(self.model.script)
     }
     .onChange(of: self.model.selection) {
       self.model.inputError = nil
-      self.formula.setText(self.model.input(self.model.selection))
+      self.showInput()
     }
     .onChange(of: self.model.sheetIndex) {
-      self.formula.setText(self.model.input(self.model.selection))
+      self.showInput()
+    }
+    .onChange(of: self.model.version) {
+      // Cells may have changed, e.g. by pasting or deleting rows; an edited input stays
+      if self.formula.text == self.shownInput {
+        self.showInput()
+      }
     }
     .onChange(of: self.formula.text) {
       if self.model.inputError != nil && self.formula.text != self.committed {
@@ -139,14 +168,14 @@ struct WorkbookView: View {
       if moveDown {
         self.model.moveSelection(columns: 0, rows: 1)
       } else {
-        self.formula.setText(self.model.input(self.model.selection))
+        self.showInput()
       }
     }
   }
 
   private func cancel() {
     self.model.inputError = nil
-    self.formula.setText(self.model.input(self.model.selection))
+    self.showInput()
   }
 
   // MARK: - Footer
@@ -172,19 +201,24 @@ struct WorkbookView: View {
     .padding(.vertical, 6)
   }
 
-  /// The status of the selected cell: its error, or the dependencies of its formula
+  /// The status of the selected cell: its error, or the dependencies of its formula, and
+  /// the table it belongs to
   private var status: String {
     let pos = self.model.selection
-    let name = WorkbookModel.name(pos)
+    let area = self.model.selectedArea
+    let name = area.columns.count > 1 || area.rows.count > 1 ? area.description
+                                                              : WorkbookModel.name(pos)
+    let table = self.model.table(at: pos).map { " (table \($0))" } ?? ""
     let result = self.model.result(pos)
     if let error = result.error {
-      return "\(name): \(error.message)"
+      return "\(name)\(table): \(error.message)"
     }
     if self.model.isFormula(pos) {
       let dependencies = self.model.dependencies(pos)
-      return dependencies.isEmpty ? "\(name): formula" : "\(name) depends on \(dependencies)"
+      return dependencies.isEmpty ? "\(name)\(table): formula"
+                                  : "\(name)\(table) depends on \(dependencies)"
     }
-    return name
+    return name + table
   }
 
   // MARK: - Actions
@@ -192,7 +226,18 @@ struct WorkbookView: View {
   private func runScript() {
     self.model.script = self.script.text
     self.model.runScript()
-    self.formula.setText(self.model.input(self.model.selection))
+    self.showInput()
+  }
+
+  /// Shows the input of the selected cell in the formula bar.
+  private func showInput() {
+    self.shownInput = self.model.input(self.model.selection)
+    self.formula.setText(self.shownInput)
+  }
+
+  private func defineTable() {
+    self.tableName = ""
+    self.definingTable = true
   }
 
   private func save() {

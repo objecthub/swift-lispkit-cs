@@ -20,6 +20,9 @@ import LispKit
 ///   before the last period is a variable, and the part after it a reference. `self.A1`
 ///   refers to the current sheet.
 ///
+/// - `|#REF|` and `Data.#REF` are invalid references, e.g. to deleted cells: reading them
+///   is an error.
+///
 /// Symbols within quoted data (`'A1`, `(quote A1)`, and the parts of quasiquoted data that
 /// are not unquoted) and within vector literals stay symbols. There is no binding analysis:
 /// as in CS, a reference symbol always reads a cell, also where it is bound as a variable.
@@ -121,6 +124,10 @@ public final class CSLispKitTranslator {
       sheet = String(name[..<dot])
       refName = String(name[name.index(after: dot)...])
     }
+    if refName == "#REF" {
+      // An invalid reference, written `|#REF|` or `Data.#REF`
+      return .makeList(self.core.expr("cs-invalid-reference"))
+    }
     guard let ref = CSReferenceName.parse(refName) else {
       return .symbol(sym)
     }
@@ -203,7 +210,8 @@ public final class CSLispKitTranslator {
       // symbol near it
       let approx = lineStarts[line] + max(Int(ref.position.column) - 2, 0)
       var found: Int? = nil
-      for start in max(approx - 2, 0)...min(approx + 2, units.count) {
+      for delta in [0, -1, 1, -2, 2] where approx + delta >= 0 && approx + delta <= units.count {
+        let start = approx + delta
         if let offset = CSLispKitTranslator.referenceOffset(in: units, at: start, symbol: ref.symbol,
                                                             reference: ref.reference.text) {
           found = offset
@@ -218,7 +226,9 @@ public final class CSLispKitTranslator {
       res.append(CSFormulaReference(reference: ref.reference,
                                     offset: prefix,
                                     length: ref.reference.text.unicodeScalars.count,
-                                    sheet: ref.sheet))
+                                    sheet: ref.sheet,
+                                    sheetName: ref.sheet,
+                                    inCurrentSheet: ref.sheet == nil))
     }
     return res
   }
@@ -231,12 +241,23 @@ public final class CSLispKitTranslator {
                                       reference: String) -> Int? {
     let sym = Array(symbol.utf16)
     let ref = Array(reference.utf16)
+    // Delimiters of symbols: whitespace, `(`, `)`, `"`, `;`, `'`, `` ` ``, `,` and `|`
+    func isDelimiter(_ index: Int) -> Bool {
+      guard index >= 0 && index < units.count else {
+        return true
+      }
+      return [9, 10, 13, 32, 40, 41, 34, 59, 39, 96, 44, 124].contains(units[index])
+    }
     var begin = start
-    if begin < units.count && units[begin] == 124 {  // |
+    let barred = begin < units.count && units[begin] == 124  // |
+    if barred {
       begin += 1
     }
-    guard begin + sym.count <= units.count,
-          Array(units[begin..<(begin + sym.count)]) == sym else {
+    let end = begin + sym.count
+    guard end <= units.count,
+          Array(units[begin..<end]) == sym,
+          barred ? end < units.count && units[end] == 124
+                 : isDelimiter(begin - 1) && isDelimiter(end) else {
       return nil
     }
     let offset = begin + sym.count - ref.count

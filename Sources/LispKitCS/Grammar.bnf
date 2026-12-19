@@ -433,6 +433,12 @@ range                 = cellref ':' cellref
                       | colref ':' colref
                       | rowref ':' rowref
 
+;; The invalid reference `#REF` refers to cells that do not exist: it is what a reference
+;; becomes when the formula is copied so that the reference leaves the sheet, or when its
+;; cells are deleted. It can be qualified like any reference (`Data.#REF`) and must be
+;; followed by a cs-delimiter. In LispKit syntax it is written `|#REF|`, `|Data.#REF|`.
+invalidref            = '#REF'
+
 ;; -----------------------------------------------------------------------------------------
 ;; Operators and punctuation
 ;; -----------------------------------------------------------------------------------------
@@ -818,9 +824,10 @@ Literal               = cs-number | boolean | 'true' | 'false' | character | str
 ;;   A1:C9, B*, B*:D*, *3     (range-ref sheet col1 row1 col2 row2
 ;;                                       col1-abs row1-abs col2-abs row2-abs)
 ;;                            a `cell-range` record of the prelude
+;;   #REF                     (cs-invalid-reference), which raises an error
 ;; Iterating over a range yields cell objects, pairs `(id . value)`, in row-major order;
 ;; `id` is a prelude `cell-id` record, and empty cells are included with a void value.
-Reference             = cellref | colref | rowref | range
+Reference             = cellref | colref | rowref | range | invalidref
 
 ;; Blocks [D8, D17]: a block without definitions maps to `(begin e ...)`, a block with
 ;; definitions to `(let () ...)` with nested scopes as described for `Body`; a block that

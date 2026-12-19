@@ -58,9 +58,20 @@ open class CSSheet: NativeObject {
   }
 
   /// Returns the named table `name` of this sheet, or nil if there is no such table. CS
-  /// gives the data frame to CS code as a table; the host may cache it until the table's
-  /// region changes.
+  /// gives the data frame to CS code as a table; the host may cache it until the table
+  /// changes. This method is only called for tables that `tableArea(named:)` does not
+  /// return a region for.
   open func table(named name: String) throws -> DataFrame? {
+    return nil
+  }
+
+  /// Returns the region of this sheet that holds the named table `name`, or nil if the
+  /// table is not a region of this sheet. CS reads such a table from the cells of the
+  /// region, like `range->table`: the first row holds the column names, and the other rows
+  /// the data. Formulas that read the table then depend on the cells of the region, too.
+  /// When rows or columns are inserted or deleted, the host adjusts the region with
+  /// `CSArea.adjusted(for:)`.
+  open func tableArea(named name: String) -> CSArea? {
     return nil
   }
 
@@ -122,6 +133,156 @@ public struct CSArea: Hashable, CustomStringConvertible {
     return CSReferenceName.cell(column: self.columns.lowerBound, row: self.rows.lowerBound) +
            ":" +
            CSReferenceName.cell(column: self.columns.upperBound, row: self.rows.upperBound)
+  }
+}
+
+extension CSArea {
+
+  /// Returns this area after `change`, or nil if all of its rows or columns were deleted.
+  /// The area grows and shrinks like the range references of formulas (see
+  /// `CSSheetChange`).
+  public func adjusted(for change: CSSheetChange) -> CSArea? {
+    var res = self
+    if change.affectsRows {
+      guard let rows = change.adjusted(self.rows) else {
+        return nil
+      }
+      res.rows = rows
+    } else {
+      guard let columns = change.adjusted(self.columns) else {
+        return nil
+      }
+      res.columns = columns
+    }
+    return res
+  }
+}
+
+///
+/// A change of the shape of a sheet: `count` rows or columns inserted before the row or
+/// column with index `at`, or `count` rows or columns deleted starting at index `at`.
+/// Indices are zero-based.
+///
+/// References follow the cells they refer to, whether or not they are marked with `$`;
+/// `$` only matters for copying formulas. For a range of rows (and likewise for columns):
+///
+/// - Rows inserted before the first row of the range move it; rows inserted after its
+///   first row and up to its last row extend it; rows inserted after it leave it unchanged.
+/// - Deleting some of its rows shrinks it; deleting all of its rows makes it invalid.
+///
+/// Whole columns are not affected by inserting or deleting rows, and whole rows not by
+/// inserting or deleting columns. Cells moved beyond the last column `ZZZ` are lost.
+///
+public enum CSSheetChange: Hashable, CustomStringConvertible {
+  case insertRows(at: Int, count: Int)
+  case deleteRows(at: Int, count: Int)
+  case insertColumns(at: Int, count: Int)
+  case deleteColumns(at: Int, count: Int)
+
+  /// Does this change insert or delete rows (rather than columns)?
+  public var affectsRows: Bool {
+    switch self {
+      case .insertRows(_, _), .deleteRows(_, _):
+        return true
+      case .insertColumns(_, _), .deleteColumns(_, _):
+        return false
+    }
+  }
+
+  /// The index of the first row or column that is inserted or deleted
+  public var index: Int {
+    switch self {
+      case .insertRows(let at, _), .deleteRows(let at, _),
+           .insertColumns(let at, _), .deleteColumns(let at, _):
+        return at
+    }
+  }
+
+  /// The number of rows or columns that are inserted or deleted
+  public var count: Int {
+    switch self {
+      case .insertRows(_, let n), .deleteRows(_, let n),
+           .insertColumns(_, let n), .deleteColumns(_, let n):
+        return n
+    }
+  }
+
+  /// Does this change insert rows or columns (rather than delete them)?
+  public var isInsertion: Bool {
+    switch self {
+      case .insertRows(_, _), .insertColumns(_, _):
+        return true
+      case .deleteRows(_, _), .deleteColumns(_, _):
+        return false
+    }
+  }
+
+  /// The largest index along the changed axis
+  private var maxIndex: Int {
+    return self.affectsRows ? Int.max : CSReferenceName.maxColumn
+  }
+
+  /// Returns the new index of the row or column with index `index` along the changed axis,
+  /// or nil if it was deleted or moved beyond the last column.
+  public func adjusted(_ index: Int) -> Int? {
+    let (at, n) = (self.index, self.count)
+    if self.isInsertion {
+      guard index >= at else {
+        return index
+      }
+      return index <= self.maxIndex - n ? index + n : nil
+    } else if index < at {
+      return index
+    } else if index >= at + n {
+      return index - n
+    } else {
+      return nil
+    }
+  }
+
+  /// Returns the new bounds of the rows or columns `interval` along the changed axis, or
+  /// nil if all of them were deleted or moved beyond the last column.
+  public func adjusted(_ interval: ClosedRange<Int>) -> ClosedRange<Int>? {
+    let (at, n) = (self.index, self.count)
+    let (lo, hi) = (interval.lowerBound, interval.upperBound)
+    if self.isInsertion {
+      let newLo = lo >= at ? lo + n : lo
+      let newHi = hi >= at ? hi + n : hi
+      guard newLo <= self.maxIndex else {
+        return nil
+      }
+      return newLo...min(newHi, self.maxIndex)
+    }
+    let end = at + n
+    if lo >= at && hi < end {
+      return nil
+    }
+    let newLo = lo < at ? lo : (lo >= end ? lo - n : at)
+    let newHi = hi < at ? hi : (hi >= end ? hi - n : at - 1)
+    return newLo...newHi
+  }
+
+  /// Returns the new position of the cell at `column` and `row`, or nil if it was deleted
+  /// or moved beyond the last column.
+  public func adjusted(column: Int, row: Int) -> (column: Int, row: Int)? {
+    if self.affectsRows {
+      return self.adjusted(row).map { (column, $0) }
+    } else {
+      return self.adjusted(column).map { ($0, row) }
+    }
+  }
+
+  public var description: String {
+    switch self {
+      case .insertRows(let at, let n):
+        return "insert \(n) row(s) at \(CSReferenceName.row(at))"
+      case .deleteRows(let at, let n):
+        return "delete \(n) row(s) at \(CSReferenceName.row(at))"
+      case .insertColumns(let at, let n):
+        return "insert \(n) column(s) at \(CSReferenceName.column(at))"
+      case .deleteColumns(let at, let n):
+        return "delete \(n) column(s) at \(CSReferenceName.column(at))"
+    }
   }
 }
 
@@ -308,24 +469,73 @@ public final class CSFormula: NativeObject {
 
   /// Returns the source of this formula with its relative references moved by `columns`
   /// and `rows`, as when a formula is copied to another cell. References marked with `$`
-  /// keep their absolute coordinates. Throws an error if a reference would move off the
-  /// sheet (before column A or row 1).
+  /// keep their absolute coordinates. A reference that would move off the sheet (before
+  /// column A or row 1, or beyond column ZZZ) becomes the invalid reference `#REF`. Throws
+  /// an error if the formula is not `relocatable`.
   public func relocated(columns: Int, rows: Int) throws -> String {
+    return try self.rewritten { ref in
+      ref.reference.relocated(columns: columns, rows: rows)
+    }
+  }
+
+  /// Returns the source of this formula after `change` was made to the sheet called
+  /// `sheet`, or nil if the formula does not refer to that sheet or its references stay
+  /// the same. `formulaSheet` tells whether the formula belongs to that sheet, so that
+  /// its references without a sheet (and those qualified with `self`) refer to it. Other
+  /// references are recognized by the name of the sheet they are qualified with, e.g.
+  /// `Data.A1`; references through other variables holding sheets are not adjusted.
+  /// References to deleted cells become the invalid reference `#REF`. Throws an error if
+  /// the formula is not `relocatable`.
+  public func adjusted(for change: CSSheetChange,
+                       sheet: String,
+                       formulaSheet: Bool) throws -> String? {
+    let affected = self.references.contains { ref in
+      ref.inCurrentSheet ? formulaSheet : ref.sheetName == sheet
+    }
+    guard affected else {
+      return nil
+    }
+    let source = try self.rewritten { ref in
+      if ref.inCurrentSheet ? formulaSheet : ref.sheetName == sheet {
+        return ref.reference.adjusted(for: change)
+      }
+      return ref.reference
+    }
+    return source == self.source ? nil : source
+  }
+
+  /// Returns the source of this formula with each reference `ref` replaced with
+  /// `transform(ref)`.
+  private func rewritten(_ transform: (CSFormulaReference) -> CSReference) throws -> String {
     guard self.relocatable else {
       throw RuntimeError.custom("error", "the references of formula $0 cannot be located",
                                 [.makeString(self.source)])
     }
+    let source = Array(self.source.unicodeScalars)
     var result = ""
-    var scalars = self.source.unicodeScalars[...]
     var offset = 0
     for ref in self.references {
-      let prefix = scalars.prefix(ref.offset - offset)
-      result.unicodeScalars.append(contentsOf: prefix)
-      scalars = scalars.dropFirst(ref.offset - offset + ref.length)
+      result.unicodeScalars.append(contentsOf: source[offset..<ref.offset])
       offset = ref.offset + ref.length
-      result += try ref.reference.relocated(columns: columns, rows: rows).text
+      let new = transform(ref)
+      guard new.isInvalid && self.syntax == .lispkit else {
+        result += new.text
+        continue
+      }
+      // LispKit's reader ends a symbol at `#`, so `#REF` needs to be written within bars,
+      // together with the sheet it is qualified with: `|#REF|` and `|Data.#REF|`
+      var start = ref.offset
+      if start > 0 && source[start - 1] == "." {
+        start -= (ref.sheet ?? "self").unicodeScalars.count + 1
+      }
+      if start > 0 && source[start - 1] == "|" {
+        result += "#REF"
+      } else {
+        result.unicodeScalars.removeLast(ref.offset - start)
+        result += "|" + String(String.UnicodeScalarView(source[start..<ref.offset])) + "#REF|"
+      }
     }
-    result.unicodeScalars.append(contentsOf: scalars)
+    result.unicodeScalars.append(contentsOf: source[offset...])
     return result
   }
 
@@ -366,34 +576,95 @@ public struct CSFormulaReference: Hashable {
   /// name, e.g. `Data` for `Data.A1` or `` `Q1 Data` `` for `` `Q1 Data`.A1 ``; nil for a
   /// reference into the current sheet
   public let sheet: String?
+
+  /// The name of the variable that the reference is qualified with, e.g. `Data` for
+  /// `Data.A1` and `Q1 Data` for `` `Q1 Data`.A1 ``; nil if the reference is not qualified
+  /// with a variable
+  public let sheetName: String?
+
+  /// Does the reference refer to the current sheet, i.e. the sheet of the formula? True
+  /// for references without a sheet and for references qualified with `self`
+  public let inCurrentSheet: Bool
 }
 
 extension CSReference {
 
   /// Returns this reference moved by `columns` and `rows`, except for coordinates marked
-  /// with `$`.
-  public func relocated(columns: Int, rows: Int) throws -> CSReference {
-    func move(_ coord: Coordinate) throws -> Coordinate {
+  /// with `$`, or the invalid reference `#REF` if it would move off the sheet.
+  public func relocated(columns: Int, rows: Int) -> CSReference {
+    func move(_ coord: Coordinate) -> Coordinate? {
       var res = coord
       if let column = coord.column, !coord.columnAbsolute {
         res.column = column + columns
         guard res.column! >= 0 && res.column! <= CSReferenceName.maxColumn else {
-          throw RuntimeError.custom("error", "reference $0 moves off the sheet",
-                                    [.makeString(self.text)])
+          return nil
         }
       }
       if let row = coord.row, !coord.rowAbsolute {
         res.row = row + rows
         guard res.row! >= 0 else {
-          throw RuntimeError.custom("error", "reference $0 moves off the sheet",
-                                    [.makeString(self.text)])
+          return nil
         }
       }
       return res
     }
+    guard !self.isInvalid else {
+      return self
+    }
     var res = self
-    res.from = try move(self.from)
-    res.to = try self.to.map(move)
+    guard let from = move(self.from) else {
+      return .invalid
+    }
+    res.from = from
+    if let to = self.to {
+      guard let to = move(to) else {
+        return .invalid
+      }
+      res.to = to
+    }
+    res.text = CSReferenceName.text(of: res)
+    return res
+  }
+
+  /// Returns this reference after `change` was made to its sheet: it follows the cells it
+  /// refers to (see `CSSheetChange`). A reference to cells that were all deleted becomes
+  /// the invalid reference `#REF`.
+  public func adjusted(for change: CSSheetChange) -> CSReference {
+    guard !self.isInvalid else {
+      return self
+    }
+    let rows = change.affectsRows
+    func get(_ coord: Coordinate) -> Int? {
+      return rows ? coord.row : coord.column
+    }
+    func set(_ coord: inout Coordinate, _ value: Int) {
+      if rows {
+        coord.row = value
+      } else {
+        coord.column = value
+      }
+    }
+    var res = self
+    if let to = self.to {
+      guard let a = get(self.from), let b = get(to) else {
+        return self    // Whole columns for row changes, whole rows for column changes
+      }
+      guard let interval = change.adjusted(min(a, b)...max(a, b)) else {
+        return .invalid
+      }
+      var newTo = to
+      set(&res.from, a <= b ? interval.lowerBound : interval.upperBound)
+      set(&newTo, a <= b ? interval.upperBound : interval.lowerBound)
+      res.to = newTo
+    } else {
+      guard let a = get(self.from) else {
+        return self
+      }
+      guard let index = change.adjusted(a) else {
+        return .invalid
+      }
+      set(&res.from, index)
+    }
     res.text = CSReferenceName.text(of: res)
     return res
   }
@@ -447,6 +718,9 @@ public enum CSReferenceName {
 
   /// Returns the source text of `ref`, with its `$` markers.
   public static func text(of ref: CSReference) -> String {
+    guard !ref.isInvalid else {
+      return "#REF"
+    }
     func coordinate(_ coord: CSReference.Coordinate) -> String {
       var res = ""
       if let column = coord.column {

@@ -1009,6 +1009,15 @@ public final class CSSourceAnalysis {
         case .date:
           syntaxClass = .date
         case .reference:
+          let invalid = token.reference?.isInvalid ?? false
+          if !(inData || afterQuote) && invalid {
+            self.diagnostics.append(Diagnostic(
+              severity: .warning,
+              message: "invalid reference #REF: the referenced cells were deleted or lie " +
+                       "off the sheet",
+              range: self.source.range(scalars: start, end),
+              atEndOfInput: false))
+          }
           if inData || afterQuote {
             syntaxClass = .symbol
           } else if i >= 2, !token.spaceBefore, self.tokens[i - 1].isPunct("."),
@@ -1018,10 +1027,10 @@ public final class CSSourceAnalysis {
             // A reference to a cell of another sheet, e.g. `Data.A1`: one reference
             self.spans.removeLast(2)
             self.spans.append((self.source.scalarIndex(of: self.tokens[i - 2].pos), end,
-                               .reference))
+                               invalid ? .invalid : .reference))
             continue
           } else {
-            syntaxClass = .reference
+            syntaxClass = invalid ? .invalid : .reference
           }
         case .quotedList, .sexpr:
           // The first character (`'` or `@`), then the s-expression
@@ -1206,7 +1215,18 @@ public final class CSSourceAnalysis {
           i = min(i, end)
           self.schemeUnterminated = !terminated
           quoteNext = false
-          span(s, i, inData ? .symbol : .identifier)
+          // A symbol within bars may be a reference, e.g. `|Q1 Data.A1|` or `|#REF|`
+          var syntaxClass: SyntaxClass = inData ? .symbol : .identifier
+          if terminated && !inData && references && i - s > 2 {
+            let inner = String(String.UnicodeScalarView(chars[(s + 1)..<(i - 1)]))
+            if !inner.contains("\\") {
+              let atom = self.schemeAtomClass(inner, data: false, references: true)
+              if atom == .reference || atom == .invalid {
+                syntaxClass = atom
+              }
+            }
+          }
+          span(s, i, syntaxClass)
         case "#" where peek(i + 1) == "|":
           i += 2
           var depth = 1
@@ -1309,6 +1329,9 @@ public final class CSSourceAnalysis {
       var name = Substring(text)
       if let dot = text.lastIndex(of: "."), dot != text.startIndex {
         name = text[text.index(after: dot)...]
+      }
+      if name == "#REF" {
+        return .invalid
       }
       if CSReferenceName.parse(String(name)) != nil {
         return .reference

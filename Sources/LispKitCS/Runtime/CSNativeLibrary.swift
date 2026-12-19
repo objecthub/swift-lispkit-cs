@@ -63,7 +63,8 @@ public final class CSNativeLibrary: NativeLibrary {
     self.define(Procedure("cs-begin-formula!", self.beginFormula))
     self.define(Procedure("cs-end-formula!", self.endFormula))
     self.define(Procedure("cs-formula-procedure", self.formulaProcedure))
-    self.define(Procedure("table-ref", self.tableRef))
+    self.define(Procedure("cs-sheet-table", self.sheetTable))
+    self.define(Procedure("cs-table-area", self.tableArea))
     self.define(Procedure("cs-reference-name", self.referenceName))
     self.define(Procedure("cs-parse-reference", self.parseReference))
   }
@@ -228,24 +229,43 @@ public final class CSNativeLibrary: NativeLibrary {
     return .procedure(try self.asFormula(formula).procedure())
   }
 
-  /// `table-ref(sheet, name)` returns the named table `name` of `sheet` [F12].
-  private func tableRef(_ sheet: Expr, _ name: Expr) throws -> Expr {
+  /// `(cs-sheet-table sheet name)` returns the named table `name` of `sheet` as given by
+  /// the sheet, a data frame [F12]; `table-ref` calls it for tables that are not regions.
+  private func sheetTable(_ sheet: Expr, _ name: Expr) throws -> Expr {
     let sheet = try self.asSheet(sheet)
-    let tableName: String
-    switch name {
-      case .symbol(let sym):
-        tableName = sym.identifier
-      case .string(let str):
-        tableName = str as String
-      default:
-        throw RuntimeError.type(name, expected: [.strType, .symbolType])
-    }
+    let tableName = try self.tableName(name)
     try self.csContext().record(.table(sheet, name: tableName))
     guard let frame = try sheet.table(named: tableName) else {
       throw RuntimeError.custom("error", "sheet $0 has no table $1",
                                 [.makeString(sheet.name), .makeString(tableName)])
     }
     return .object(NativeDataFrame(frame))
+  }
+
+  /// `(cs-table-area sheet name)` records the named table `name` of `sheet` as a
+  /// dependency and returns its region as a list `(column1 row1 column2 row2)`, or `#f` if
+  /// the table is not a region of the sheet.
+  private func tableArea(_ sheet: Expr, _ name: Expr) throws -> Expr {
+    let sheet = try self.asSheet(sheet)
+    let tableName = try self.tableName(name)
+    guard let area = sheet.tableArea(named: tableName) else {
+      return .false
+    }
+    try self.csContext().record(.table(sheet, name: tableName))
+    return .makeList(.fixnum(Int64(area.columns.lowerBound)), .fixnum(Int64(area.rows.lowerBound)),
+                     .fixnum(Int64(area.columns.upperBound)), .fixnum(Int64(area.rows.upperBound)))
+  }
+
+  /// Returns the name of a table, given as a symbol or a string.
+  private func tableName(_ name: Expr) throws -> String {
+    switch name {
+      case .symbol(let sym):
+        return sym.identifier
+      case .string(let str):
+        return str as String
+      default:
+        throw RuntimeError.type(name, expected: [.strType, .symbolType])
+    }
   }
 
   /// `(cs-reference-name column1 row1 [column2 row2])` returns the name of a cell, or of a

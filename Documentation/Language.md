@@ -1043,6 +1043,7 @@ formulas, CS has additional syntax for cells and ranges:
 | `Data.B2`, `Data.A1:A9` | cells and ranges of another sheet |
 | `self` | the current sheet |
 | `Data.Sales` | the named table `Sales` of a sheet |
+| `#REF` | an invalid reference, to cells that were deleted or lie off the sheet; reading it is an error |
 
 ```
 B2 * C2                                 the product of two cells

@@ -134,13 +134,18 @@ public final class CSWorkbook {
 }
 
 ///
-/// A sparse in-memory sheet of a `CSWorkbook`. Cells hold values or formulas; named tables
-/// are data frames given by the host.
+/// A sparse in-memory sheet of a `CSWorkbook`. Cells hold values or formulas. Named tables
+/// are either regions of the sheet (`defineTable(named:area:)`), whose first row holds the
+/// column names, or data frames given by the host (`set(table:named:)`).
+///
+/// Inserting and deleting rows and columns moves the cells and adjusts the references of
+/// the formulas of all sheets of the workbook and the regions of the named tables; copying
+/// and pasting cells and filling an area move the relative references of the formulas.
 ///
 public final class CSGridSheet: CSSheet {
 
   /// The position of a cell
-  public struct Position: Hashable {
+  public struct Position: Hashable, Codable {
     public let column: Int
     public let row: Int
 
@@ -156,10 +161,22 @@ public final class CSGridSheet: CSSheet {
     case formula(CSFormula, CSFormulaResult?)
   }
 
+  /// A named table
+  private enum Table {
+    case frame(DataFrame)
+    case area(CSArea)
+  }
+
+  /// The directions in which `fill(_:direction:)` fills an area
+  public enum FillDirection {
+    case down
+    case right
+  }
+
   private let sheetName: String
   public unowned let workbook: CSWorkbook
   private var cells: [Position: Content] = [:]
-  private var tables: [String: DataFrame] = [:]
+  private var tables: [String: Table] = [:]
 
   internal init(name: String, workbook: CSWorkbook) {
     self.sheetName = name
@@ -203,7 +220,17 @@ public final class CSGridSheet: CSSheet {
   }
 
   public override func table(named name: String) throws -> DataFrame? {
-    return self.tables[name]
+    guard case .some(.frame(let frame)) = self.tables[name] else {
+      return nil
+    }
+    return frame
+  }
+
+  public override func tableArea(named name: String) -> CSArea? {
+    guard case .some(.area(let area)) = self.tables[name] else {
+      return nil
+    }
+    return area
   }
 
   public override var tableNames: [String] {
@@ -236,13 +263,17 @@ public final class CSGridSheet: CSSheet {
                   syntax: CSSyntax = .cs,
                   column: Int,
                   row: Int) throws {
-    let formula = try self.workbook.cs.makeFormula(source,
-                                                   options: syntax == .cs ? .formula
-                                                                          : .lispkitFormula,
-                                                   in: self.workbook.env)
+    let formula = try self.makeFormula(source, syntax: syntax)
     let pos = Position(column: column, row: row)
     self.cells[pos] = .formula(formula, nil)
     self.workbook.invalidate([(self, pos)])
+  }
+
+  /// Parses and translates formula `source`, written in `syntax`.
+  private func makeFormula(_ source: String, syntax: CSSyntax) throws -> CSFormula {
+    return try self.workbook.cs.makeFormula(source,
+                                            options: syntax == .cs ? .formula : .lispkitFormula,
+                                            in: self.workbook.env)
   }
 
   /// Sets a cell to `input`, as if it was typed into the cell: a formula in CS syntax if it
@@ -272,9 +303,22 @@ public final class CSGridSheet: CSSheet {
     try self.set(input: input, column: column, row: row)
   }
 
-  /// Defines the named table `name`; nil removes it.
+  /// Defines the named table `name` as the data frame `table`, e.g. data imported from a
+  /// file; nil removes the table.
   public func set(table: DataFrame?, named name: String) {
-    self.tables[name] = table
+    self.tables[name] = table.map { .frame($0) }
+    self.workbook.invalidate([], tables: [(self, name)])
+  }
+
+  /// Defines the named table `name` as the region `area` of this sheet: its first row
+  /// holds the column names, its other rows the data. CS reads the table from the cells
+  /// (see `CSSheet.tableArea(named:)`), so it changes with them. Inserting and deleting
+  /// rows and columns adjusts the region; deleting its header row removes the table.
+  public func defineTable(named name: String, area: CSArea) throws {
+    guard CSScanner.isPlainWord(name) else {
+      throw RuntimeError.custom("error", "invalid table name $0", [.makeString(name)])
+    }
+    self.tables[name] = .area(area)
     self.workbook.invalidate([], tables: [(self, name)])
   }
 
@@ -452,6 +496,162 @@ public final class CSGridSheet: CSSheet {
     return res
   }
 
+  // MARK: - Inserting and deleting rows and columns
+
+  /// Inserts `count` empty rows before row `row`.
+  public func insertRows(at row: Int, count: Int = 1) throws {
+    try self.apply(.insertRows(at: row, count: count))
+  }
+
+  /// Deletes `count` rows starting at row `row`.
+  public func deleteRows(at row: Int, count: Int = 1) throws {
+    try self.apply(.deleteRows(at: row, count: count))
+  }
+
+  /// Inserts `count` empty columns before column `column`.
+  public func insertColumns(at column: Int, count: Int = 1) throws {
+    try self.apply(.insertColumns(at: column, count: count))
+  }
+
+  /// Deletes `count` columns starting at column `column`.
+  public func deleteColumns(at column: Int, count: Int = 1) throws {
+    try self.apply(.deleteColumns(at: column, count: count))
+  }
+
+  /// Inserts or deletes rows or columns of this sheet:
+  ///
+  /// - The cells move; deleted cells, and cells moved beyond column ZZZ, are removed.
+  /// - The formulas of all sheets of the workbook that refer to this sheet are adjusted
+  ///   (see `CSFormula.adjusted(for:sheet:formulaSheet:)`): their references follow the
+  ///   cells, and references to deleted cells become `#REF`.
+  /// - The regions of named tables are adjusted like ranges; a table whose header row or
+  ///   whole region is deleted is removed.
+  /// - The cached results of all formulas of the workbook are cleared.
+  public func apply(_ change: CSSheetChange) throws {
+    guard change.index >= 0, change.count >= 1,
+          change.affectsRows || change.index <= CSReferenceName.maxColumn else {
+      throw RuntimeError.custom("error", "invalid sheet change: $0",
+                                [.makeString(change.description)])
+    }
+    var cells: [Position: Content] = [:]
+    for (pos, content) in self.cells {
+      if let new = change.adjusted(column: pos.column, row: pos.row) {
+        cells[Position(column: new.column, row: new.row)] = content
+      }
+    }
+    self.cells = cells
+    for (name, table) in self.tables {
+      guard case .area(let area) = table else {
+        continue
+      }
+      if change.affectsRows && change.adjusted(area.rows.lowerBound) == nil {
+        self.tables[name] = nil
+      } else {
+        self.tables[name] = area.adjusted(for: change).map { .area($0) }
+      }
+    }
+    for sheet in self.workbook.sheets {
+      sheet.adjustFormulas(for: change, of: self)
+    }
+    self.workbook.invalidateFormulas()
+  }
+
+  /// Adjusts the formulas of this sheet after `change` was made to `sheet`. Formulas whose
+  /// references cannot be located are left unchanged.
+  private func adjustFormulas(for change: CSSheetChange, of sheet: CSGridSheet) {
+    for (pos, content) in self.cells {
+      guard case .formula(let formula, _) = content,
+            let source = try? formula.adjusted(for: change,
+                                               sheet: sheet.name,
+                                               formulaSheet: self === sheet),
+            let adjusted = try? self.makeFormula(source, syntax: formula.syntax) else {
+        continue
+      }
+      self.cells[pos] = .formula(adjusted, nil)
+    }
+  }
+
+  // MARK: - Copying, pasting and filling cells
+
+  /// Returns the inputs of the cells in `area` (see `input(column:row:)`), for pasting them
+  /// elsewhere with `paste(_:column:row:)`.
+  public func copy(_ area: CSArea) -> CSCellClip {
+    let inputs = area.rows.map { row in
+      area.columns.map { column in
+        self.input(column: column, row: row)
+      }
+    }
+    return CSCellClip(inputs: inputs,
+                      origin: Position(column: area.columns.lowerBound,
+                                       row: area.rows.lowerBound))
+  }
+
+  /// Sets the cells starting at `column` and `row` to the inputs of `clip`, as if they were
+  /// typed into the cells; empty inputs empty the cells. If the clip has an origin, the
+  /// relative references of its formulas move by the distance from the origin to the
+  /// target (see `CSFormula.relocated(columns:rows:)`). Inputs that are formulas with
+  /// syntax errors are stored as text. Returns the area that was pasted into.
+  @discardableResult
+  public func paste(_ clip: CSCellClip, column: Int, row: Int) -> CSArea? {
+    let columns = clip.inputs.map(\.count).max() ?? 0
+    guard columns > 0, column >= 0, row >= 0 else {
+      return nil
+    }
+    let dc = clip.origin.map { column - $0.column } ?? 0
+    let dr = clip.origin.map { row - $0.row } ?? 0
+    for (i, inputs) in clip.inputs.enumerated() {
+      for (j, input) in inputs.enumerated() where column + j <= CSReferenceName.maxColumn {
+        self.paste(input: input, columns: dc, rows: dr, column: column + j, row: row + i)
+      }
+    }
+    return CSArea(columns: column...min(column + columns - 1, CSReferenceName.maxColumn),
+                  rows: row...(row + clip.inputs.count - 1))
+  }
+
+  /// Sets a cell to `input`, moving the relative references of a formula by `columns` and
+  /// `rows`; a formula with syntax errors is stored as text.
+  private func paste(input: String, columns: Int, rows: Int, column: Int, row: Int) {
+    let syntax: CSSyntax
+    let source: String
+    if input.hasPrefix("=") {
+      (syntax, source) = (.cs, String(input.dropFirst()))
+    } else if input.hasPrefix("#=") {
+      (syntax, source) = (.lispkit, String(input.dropFirst(2)))
+    } else {
+      try? self.set(input: input, column: column, row: row)
+      return
+    }
+    do {
+      var formula = try self.makeFormula(source, syntax: syntax)
+      if (columns != 0 || rows != 0) && formula.relocatable {
+        formula = try self.makeFormula(try formula.relocated(columns: columns, rows: rows),
+                                       syntax: syntax)
+      }
+      let pos = Position(column: column, row: row)
+      self.cells[pos] = .formula(formula, nil)
+      self.workbook.invalidate([(self, pos)])
+    } catch {
+      self.set(.makeString(input), column: column, row: row)
+    }
+  }
+
+  /// Copies the first row of `area` into its other rows (`.down`), or its first column into
+  /// its other columns (`.right`), moving the relative references of formulas.
+  public func fill(_ area: CSArea, direction: FillDirection) {
+    switch direction {
+      case .down:
+        let clip = self.copy(CSArea(columns: area.columns, rows: area.rows.lowerBound...area.rows.lowerBound))
+        for row in area.rows.dropFirst() {
+          self.paste(clip, column: area.columns.lowerBound, row: row)
+        }
+      case .right:
+        let clip = self.copy(CSArea(columns: area.columns.lowerBound...area.columns.lowerBound, rows: area.rows))
+        for column in area.columns.dropFirst() {
+          self.paste(clip, column: column, row: area.rows.lowerBound)
+        }
+    }
+  }
+
   // MARK: - CSV
 
   /// Sets the cells of this sheet to the content of CSV text `csv`, starting at `A1`. Each
@@ -497,16 +697,17 @@ public final class CSGridSheet: CSSheet {
     return lines.joined(separator: "\n") + "\n"
   }
 
-  /// Returns `input` as a CSV field.
-  private static func csvField(_ input: String) -> String {
-    guard input.contains(where: { $0 == "," || $0 == "\"" || $0.isNewline }) else {
+  /// Returns `input` as a CSV field; `separator` separates fields.
+  internal static func csvField(_ input: String, separator: Character = ",") -> String {
+    guard input.contains(where: { $0 == separator || $0 == "\"" || $0.isNewline }) else {
       return input
     }
     return "\"" + input.replacingOccurrences(of: "\"", with: "\"\"") + "\""
   }
 
-  /// Splits CSV text into records of fields (RFC 4180, with `,` as separator).
-  internal static func parse(csv: String) -> [[(text: String, quoted: Bool)]] {
+  /// Splits CSV text into records of fields (RFC 4180, with `separator` between fields).
+  internal static func parse(csv: String,
+                             separator: Character = ",") -> [[(text: String, quoted: Bool)]] {
     var records: [[(text: String, quoted: Bool)]] = []
     var record: [(text: String, quoted: Bool)] = []
     var field = ""
@@ -545,7 +746,7 @@ public final class CSGridSheet: CSSheet {
       } else if ch == "\"" && field.isEmpty {
         inQuotes = true
         quoted = true
-      } else if ch == "," {
+      } else if ch == separator {
         endField()
       } else if ch == "\n" || ch == "\r\n" || ch == "\r" {
         endField()
@@ -560,5 +761,42 @@ public final class CSGridSheet: CSSheet {
       records.append(record)
     }
     return records
+  }
+}
+
+///
+/// Cells copied from a `CSGridSheet`, e.g. for a clipboard: the inputs of the cells, by
+/// rows, and the position they were copied from, so that pasting the clip moves the
+/// relative references of its formulas.
+///
+public struct CSCellClip: Hashable, Codable {
+
+  /// The inputs of the cells (see `CSGridSheet.input(column:row:)`), by rows
+  public var inputs: [[String]]
+
+  /// The position of the first input in the sheet it was copied from; nil for inputs from
+  /// elsewhere, whose formulas are pasted unchanged
+  public var origin: CSGridSheet.Position?
+
+  public init(inputs: [[String]], origin: CSGridSheet.Position? = nil) {
+    self.inputs = inputs
+    self.origin = origin
+  }
+
+  /// Creates a clip from tab-separated text, e.g. copied from another application; it has
+  /// no origin. Fields containing tabs, quotation marks or line breaks are quoted as in
+  /// CSV.
+  public init(tsv: String) {
+    self.inputs = CSGridSheet.parse(csv: tsv, separator: "\t").map { fields in
+      fields.map(\.text)
+    }
+    self.origin = nil
+  }
+
+  /// The inputs as tab-separated text, e.g. for other applications
+  public var tsv: String {
+    return self.inputs.map { inputs in
+      inputs.map { CSGridSheet.csvField($0, separator: "\t") }.joined(separator: "\t")
+    }.joined(separator: "\n") + "\n"
   }
 }

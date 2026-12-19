@@ -263,9 +263,9 @@ import LispKit
     #expect(formula.references.map { $0.sheet } == [nil, nil, "Data", nil])
     #expect(try formula.relocated(columns: 1, rows: 2) ==
             "B3 + $B$2 + Data.D$3 + sum(range-values(B3:$B4))")
-    #expect(throws: RuntimeError.self) {
-      try formula.relocated(columns: -1, rows: 0)
-    }
+    // References moving off the sheet become `#REF`
+    #expect(try formula.relocated(columns: -1, rows: 0) ==
+            "#REF + $B$2 + Data.B$3 + sum(range-values(#REF))")
     let unicode = try self.cs.makeFormula("\"äöü\" & A1 & \"\\n\" & B*")
     #expect(try unicode.relocated(columns: 2, rows: 0) == "\"äöü\" & C1 & \"\\n\" & D*")
     #expect(throws: RuntimeError.self) {
@@ -346,7 +346,9 @@ import LispKit
     #expect(try relocated("(+ A1\r\n   ;; B2\n   B2)", 0, 1) == "(+ A2\r\n   ;; B2\n   B3)")
     #expect(try relocated("(string-append \"äöü\" A1 \"😀\" B*)", 2, 0) ==
             "(string-append \"äöü\" C1 \"😀\" D*)")
-    #expect(throws: RuntimeError.self) { try relocated("(+ A1 1)", -1, 0) }
+    #expect(try relocated("(+ A1 1)", -1, 0) == "(+ |#REF| 1)")
+    #expect(try relocated("(+ |A1| Data.A1 |Q1 Data.A1| self.A1)", 0, -1) ==
+            "(+ |#REF| |Data.#REF| |Q1 Data.#REF| |self.#REF|)")
     // A reference written with escapes cannot be located
     let escaped = try self.cs.makeFormula("(+ |A\\x31;| 1)", options: .lispkitFormula)
     #expect(!escaped.relocatable)
@@ -522,5 +524,198 @@ import LispKit
                                   sheet: self.data)
     #expect(failed.error != nil && failed.value == nil)
     #expect(failed.dependencies.map { $0.description } == ["Data.B2", "Data.A2"])
+  }
+
+  // MARK: - Sheet changes
+
+  /// The rules for adjusting references and areas when rows or columns are inserted or
+  /// deleted
+  @Test func referenceAdjustment() throws {
+    func adjusted(_ name: String, _ change: CSSheetChange) throws -> String {
+      return try #require(CSReferenceName.parse(name)).adjusted(for: change).text
+    }
+    // Inserting rows before row 3 (index 2): cells at or after it move, `$` or not
+    let insert = CSSheetChange.insertRows(at: 2, count: 2)
+    #expect(try adjusted("A2", insert) == "A2")
+    #expect(try adjusted("A3", insert) == "A5")
+    #expect(try adjusted("$A$3", insert) == "$A$5")
+    #expect(try adjusted("A3:B10", insert) == "A5:B12")    // inserted at the first row: moved
+    #expect(try adjusted("A2:B10", insert) == "A2:B12")    // inserted within: extended
+    #expect(try adjusted("A1:B2", insert) == "A1:B2")      // inserted after: unchanged
+    #expect(try adjusted("B10:A2", insert) == "B12:A2")    // the orientation is kept
+    #expect(try adjusted("B*", insert) == "B*")
+    #expect(try adjusted("*3:*4", insert) == "*5:*6")
+    // Deleting rows 3 and 4 (indices 2 and 3)
+    let delete = CSSheetChange.deleteRows(at: 2, count: 2)
+    #expect(try adjusted("A2", delete) == "A2")
+    #expect(try adjusted("A3", delete) == "#REF")
+    #expect(try adjusted("A5", delete) == "A3")
+    #expect(try adjusted("A1:A10", delete) == "A1:A8")
+    #expect(try adjusted("A3:A10", delete) == "A3:A8")
+    #expect(try adjusted("A1:A4", delete) == "A1:A2")
+    #expect(try adjusted("A3:A4", delete) == "#REF")
+    #expect(try adjusted("*4", delete) == "#REF")
+    #expect(try adjusted("C*", delete) == "C*")
+    // Columns
+    #expect(try adjusted("B2:D4", .insertColumns(at: 0, count: 1)) == "C2:E4")
+    #expect(try adjusted("B2:D4", .deleteColumns(at: 2, count: 5)) == "B2:B4")
+    #expect(try adjusted("$C$1", .deleteColumns(at: 2, count: 1)) == "#REF")
+    #expect(try adjusted("*1:*2", .deleteColumns(at: 0, count: 3)) == "*1:*2")
+    #expect(try adjusted("ZZZ1", .insertColumns(at: 0, count: 1)) == "#REF")
+    // Areas
+    let area = CSArea(columns: 1...3, rows: 2...9)
+    #expect(area.adjusted(for: insert) == CSArea(columns: 1...3, rows: 4...11))
+    #expect(area.adjusted(for: .deleteRows(at: 5, count: 10)) == CSArea(columns: 1...3, rows: 2...4))
+    #expect(area.adjusted(for: .deleteColumns(at: 0, count: 4)) == nil)
+  }
+
+  /// `#REF`: scanning, evaluation, relocation and the editor
+  @Test func invalidReferences() throws {
+    #expect(try cell("A1", "=#REF + 1") ==
+            "error: invalid reference #REF: the referenced cells were deleted or lie off the sheet")
+    #expect(try cell("A2", "=try Data.#REF catch e => 0") == "0")
+    #expect(try cell("A3", "#=(+ |#REF| 1)").hasPrefix("error: invalid reference #REF"))
+    #expect(try cell("A4", "#=(if #t 1 |Data.#REF|)") == "1")
+    #expect(try self.cs.makeFormula("#REF + A1").relocated(columns: 1, rows: 1) == "#REF + B2")
+    // Without references, `#REF` is no token
+    #expect(throws: RuntimeError.self) {
+      try self.cs.eval(program: "#REF", in: self.env)
+    }
+    // The editor highlights `#REF` as invalid, with a warning
+    let analysis = CSSourceAnalysis(formula: "Data.#REF + A1", options: .formula, in: self.cs)
+    #expect(analysis.highlights.first?.syntaxClass == .invalid)
+    #expect(analysis.diagnostics.map { $0.isError } == [false])
+    let lispkit = CSSourceAnalysis(formula: "(+ |#REF| A1)", options: .lispkitFormula,
+                                   in: self.cs)
+    #expect(lispkit.highlights.contains { $0.syntaxClass == .invalid })
+  }
+
+  /// Adjusting formulas for sheet changes: references into the changed sheet follow their
+  /// cells, references into other sheets stay
+  @Test func formulaAdjustment() throws {
+    func adjusted(_ source: String, _ change: CSSheetChange, sheet: String = "Data",
+                  formulaSheet: Bool = true, syntax: CSOptions = .formula) throws -> String? {
+      return try self.cs.makeFormula(source, options: syntax)
+        .adjusted(for: change, sheet: sheet, formulaSheet: formulaSheet)
+    }
+    let change = CSSheetChange.insertRows(at: 1, count: 1)
+    #expect(try adjusted("A1 + A2 + self.A3 + Data.A4 + Report.A5", change) ==
+            "A1 + A3 + self.A4 + Data.A5 + Report.A5")
+    #expect(try adjusted("A1 + A2 + Data.A4", change, formulaSheet: false) == "A1 + A2 + Data.A5")
+    #expect(try adjusted("A2 + `Q1 Data`.A2", change, sheet: "Q1 Data",
+                         formulaSheet: false) == "A2 + `Q1 Data`.A3")
+    #expect(try adjusted("A1 + Report.A2", change) == nil)    // nothing changes
+    #expect(try adjusted("Report.A2", change) == nil)         // no reference into Data
+    #expect(try adjusted("sum(range-values(A1:A2)) + A2", .deleteRows(at: 1, count: 1)) ==
+            "sum(range-values(A1:A1)) + #REF")
+    #expect(try adjusted("(+ A2 Data.A2 |Report.A2| self.A2)", change,
+                         syntax: .lispkitFormula) == "(+ A3 Data.A3 |Report.A2| self.A3)")
+    #expect(try adjusted("(+ A2 Data.A2 |A2|)", .deleteRows(at: 1, count: 1),
+                         syntax: .lispkitFormula) == "(+ |#REF| |Data.#REF| |#REF|)")
+  }
+
+  /// Inserting and deleting rows and columns of a grid sheet
+  @Test func insertAndDelete() throws {
+    try self.report.set("A1", to: "=sum(range-values(Data.C2:C4))")
+    try self.report.set("A2", to: "=Data.B3 * Data.C3")
+    try self.data.set("D2", to: "=B2 * C2")
+    try self.data.set("D5", to: "=sum(range-values(D2:D4))")
+    #expect(try cell("A1") == "12")
+    #expect(try cell("D5", on: self.data) == "15.0")
+    // Insert a row before Book (row 3)
+    try self.data.insertRows(at: 2)
+    #expect(try self.data.input("A4") == "Book")
+    #expect(try self.data.input("A3") == "")
+    #expect(try self.report.input("A1") == "=sum(range-values(Data.C2:C5))")
+    #expect(try self.report.input("A2") == "=Data.B4 * Data.C4")
+    #expect(try self.data.input("D6") == "=sum(range-values(D2:D5))")
+    try self.data.set("C3", to: "5")
+    #expect(try cell("A1") == "17")
+    #expect(try cell("A2") == "24")
+    // Delete the rows of Pen and the new row
+    try self.data.deleteRows(at: 1, count: 2)
+    #expect(try self.data.input("A2") == "Book")
+    #expect(try self.report.input("A1") == "=sum(range-values(Data.C2:C3))")
+    #expect(try self.data.input("D4") == "=sum(range-values(D2:D3))")
+    #expect(try cell("A1") == "2")
+    // Delete the column of the prices
+    try self.data.deleteColumns(at: 1)
+    #expect(try self.report.input("A2") == "=Data.#REF * Data.B2")
+    #expect(try cell("A2").hasPrefix("error: invalid reference #REF"))
+    #expect(try self.data.input("B1") == "Qty")
+    // Insert columns before the quantities
+    try self.data.insertColumns(at: 1, count: 2)
+    #expect(try self.report.input("A1") == "=sum(range-values(Data.D2:D3))")
+    #expect(try cell("A1") == "2")
+    #expect(throws: RuntimeError.self) { try self.data.deleteRows(at: -1) }
+    #expect(throws: RuntimeError.self) { try self.data.insertColumns(at: 0, count: 0) }
+  }
+
+  /// Copying, pasting and filling cells
+  @Test func copyAndPaste() throws {
+    try self.data.set("D2", to: "=B2 * C2")
+    try self.data.set("E2", to: "#=(* $B$2 C2)")
+    let clip = self.data.copy(CSArea(columns: 3...4, rows: 1...1))
+    #expect(clip.inputs == [["=B2 * C2", "#=(* $B$2 C2)"]])
+    #expect(clip.origin == CSGridSheet.Position(column: 3, row: 1))
+    #expect(self.data.paste(clip, column: 3, row: 2) == CSArea(columns: 3...4, rows: 2...2))
+    #expect(try self.data.input("D3") == "=B3 * C3")
+    #expect(try self.data.input("E3") == "#=(* $B$2 C3)")
+    #expect(try cell("D3", on: self.data) == "24")
+    // Pasting into another sheet: references refer to that sheet; off-sheet ones are #REF
+    self.report.paste(clip, column: 0, row: 0)
+    #expect(try self.report.input("A1") == "=#REF * #REF")
+    #expect(try self.report.input("B1") == "#=(* $B$2 |#REF|)")
+    // Fill down
+    self.data.fill(CSArea(columns: 3...3, rows: 1...3), direction: .down)
+    #expect(try self.data.input("D4") == "=B4 * C4")
+    #expect(try cell("D4", on: self.data).hasPrefix("error: "))    // Lamp has no quantity
+    // Fill right
+    try self.report.set("A5", to: "=Data.B2 + 1")
+    self.report.fill(CSArea(columns: 0...2, rows: 4...4), direction: .right)
+    #expect(try self.report.input("C5") == "=Data.D2 + 1")
+    // Tab-separated text
+    let text = CSCellClip(inputs: [["1", "a\tb"], ["=A1 + 1", "say \"hi\""]])
+    #expect(text.tsv == "1\t\"a\tb\"\n=A1 + 1\t\"say \"\"hi\"\"\"\n")
+    #expect(CSCellClip(tsv: text.tsv).inputs == text.inputs)
+    #expect(CSCellClip(tsv: text.tsv).origin == nil)
+    self.report.paste(CSCellClip(tsv: "=A1 * 2\t=1 +\n"), column: 3, row: 3)
+    #expect(try self.report.input("D4") == "=A1 * 2")     // no origin: unchanged
+    #expect(try self.report.input("E4") == "'=1 +")       // a syntax error: text
+    // Clips are Codable, e.g. for a pasteboard
+    let json = try JSONEncoder().encode(clip)
+    #expect(try JSONDecoder().decode(CSCellClip.self, from: json) == clip)
+  }
+
+  /// Named tables that are regions of a sheet
+  @Test func regionTables() throws {
+    try self.data.defineTable(named: "Items", area: CSArea(columns: 0...2, rows: 0...3))
+    #expect(self.data.tableNames.contains("Items"))
+    #expect(self.data.tableArea(named: "Items") == CSArea(columns: 0...2, rows: 0...3))
+    #expect(try cell("A1", "=Data.Items.Price") == "#[1.5, 12.0, 30.0]")
+    #expect(try cell("A2", "=table-size(Data.Items)") == "3")
+    #expect(try cell("A3", "#=(table-size (table-ref Data 'Items))") == "3")
+    #expect(try dependencies("A2") == ["Data.Items", "Data.A1:C4"])
+    // Tables change with their cells
+    try self.data.set("B2", to: "=2 * 1.5")
+    #expect(try cell("A1") == "#[3.0, 12.0, 30.0]")
+    // Inserting a row within the table extends it
+    try self.data.insertRows(at: 2)
+    #expect(self.data.tableArea(named: "Items") == CSArea(columns: 0...2, rows: 0...4))
+    try self.data.set("A3", to: "Ink")
+    try self.data.set("B3", to: "4")
+    #expect(try cell("A1") == "#[3.0, 4.0, 12.0, 30.0]")
+    #expect(try cell("A2") == "4")
+    // Deleting a column shrinks it
+    try self.data.deleteColumns(at: 1)
+    #expect(self.data.tableArea(named: "Items") == CSArea(columns: 0...1, rows: 0...4))
+    #expect(try cell("A1") == "error: table has no column Price")
+    // Deleting its header row removes it
+    try self.data.deleteRows(at: 0)
+    #expect(self.data.tableArea(named: "Items") == nil)
+    #expect(try cell("A2") == "error: sheet \"Data\" has no table \"Items\"")
+    #expect(throws: RuntimeError.self) {
+      try self.data.defineTable(named: "two words", area: CSArea(columns: 0...0, rows: 0...0))
+    }
   }
 }

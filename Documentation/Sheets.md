@@ -73,8 +73,15 @@ Numbers do. CS sees a named table as a *table*, i.e. a data frame of
 - **Any range can become a table.** `range->table(A1:D20)` turns a range whose first row
   holds the column names into a table, for data that was not declared as a table.
 
-Where the data of a named table lives is up to the host: a region of the sheet, an
-imported file or a database query. CS only asks the sheet for a table by name.
+Where the data of a named table lives is up to the host:
+
+- **A region of the sheet.** Most tables are rectangles of cells whose first row holds the
+  column names. The sheet reports the region with `tableArea(named:)`, and CS reads the
+  table from its cells as `range->table` does, so formulas in the region are computed
+  first. Since the region is part of the grid, it follows changes to the grid: inserting
+  a row inside it makes the table longer (see [Changing the sheet](#changing-the-sheet)).
+- **Other data**, such as an imported file or a database query. The sheet returns the data
+  frame with `table(named:)`.
 
 ### Identifiers
 
@@ -309,8 +316,10 @@ Each `CSSheet` subclass:
    detects circular references only if the cells on a cycle are pending.
 5. `usedArea` agrees with `cell(column:row:)`: it is the smallest area that contains all
    non-empty cells, and nil for an empty sheet.
-6. `table(named:)` returns a data frame for each named table, the same snapshot as long as
-   the table does not change, and nil for unknown names.
+6. `tableArea(named:)` returns the area of each named table that is a region of the sheet,
+   with the header in its first row. `table(named:)` returns a data frame for each other
+   named table, the same snapshot as long as the table does not change, and nil for
+   unknown names. Each name is answered by at most one of the two.
 7. `computed(_:column:row:)` stores the value or the error and the dependencies of a
    computed formula. It is called for every formula that CS computes: in phase 4, but also
    for pending cells read by other formulas and by the program, and for failed
@@ -354,7 +363,10 @@ final class AppSheet: CSSheet {
   // the smallest area containing all non-empty cells, or nil
   override var usedArea: CSArea? { … }
 
-  // a named table as a TabularData data frame, or nil
+  // the area of a named table that is a region of the sheet, header row first, or nil
+  override func tableArea(named name: String) -> CSArea? { … }
+
+  // a named table that is not a region, as a TabularData data frame, or nil
   override func table(named name: String) throws -> DataFrame? { … }
 
   // stores the value or error, and the dependencies, of a computed formula
@@ -374,6 +386,8 @@ by the tests, the examples and the REPL, and serve as a starting point for hosts
 | 3 | `set(formula:syntax:column:row:)` and `set(_:to:)` compile a formula when it is entered; `set(input:column:row:)` takes what a user types: `=…` and `#=…` are formulas, `'…` is text (`'123` is the string "123"), numbers and booleans are values, and anything else is a string; `input(column:row:)` returns that text for a formula bar |
 | 4 | `result(column:row:)` returns the stored result, or evaluates a pending formula; `text(column:row:)` returns what the cell shows, in the syntax of its formula; `recalculate()` evaluates all pending formulas; `computed` stores results with their dependencies |
 | 5 | `set(…)` and `set(table:named:)` clear the dependent results transitively, across the sheets of the workbook; `invalidateFormulas()` clears all results after a program change |
+| Tables | `defineTable(named:area:)` declares a region of the sheet as a named table; `set(table:named:)` attaches a data frame |
+| Changes | `insertRows`, `deleteRows`, `insertColumns` and `deleteColumns` move cells and adjust references and tables; `copy(_:)`, `paste(_:column:row:)` and `fill(_:direction:)` copy cells with their formulas (see [Changing the sheet](#changing-the-sheet)) |
 
 ---
 
@@ -530,7 +544,8 @@ first read:
 - `cell-ref` records the cell (also for `cell-ref(id)`),
 - `range-ref` records the whole range, even if the range is never iterated, and so do
   iteration, `range-values` and `range->table`,
-- `table-ref` records the table.
+- `table-ref` records the table, and for a table that is a region of the sheet also its
+  range, since the table is read from its cells.
 
 Dependencies follow the path that the evaluation takes. `=if A1 > 0 then B1 else C1`
 depends on `A1` and `B1`, or on `A1` and `C1`. They include reads in the functions that
@@ -555,7 +570,90 @@ to another cell; coordinates marked with `$` stay:
 ```swift
 let formula = try cs.makeFormula("A1 + $B$2 + Data.C$3")
 try formula.relocated(columns: 1, rows: 2)    // "B3 + $B$2 + Data.D$3"
+try formula.relocated(columns: 0, rows: -1)   // "#REF + $B$2 + Data.C$3"
 ```
+
+A reference that would move off the sheet, above row 1, left of column A or beyond `ZZZ`,
+becomes the *invalid reference* `#REF`. `relocated` throws only for formulas that are not
+`relocatable`.
+
+### Invalid references
+
+`#REF` is a reference to cells that do not exist (any more). It appears when a formula is
+copied so that a reference leaves the sheet, and when the cells that a reference points
+to are deleted. It can be qualified like any reference, `Data.#REF`, and is written
+`|#REF|` and `|Data.#REF|` in LispKit syntax, where `#` cannot start a symbol.
+
+A formula containing `#REF` compiles, and evaluating the reference raises the error
+"invalid reference #REF: the referenced cells were deleted or lie off the sheet". The
+formula is otherwise intact, so the user can see what it computed and fix the reference.
+Editors mark `#REF` with a warning.
+
+### Changing the sheet
+
+When a host inserts or deletes rows or columns, the cells below or to the right move, and
+the references to them must follow, in every formula of every sheet that refers to the
+changed sheet. `CSSheetChange` describes such a change:
+
+```swift
+let change = CSSheetChange.insertRows(at: 4, count: 2)   // two rows above row 5
+```
+
+Its cases are `insertRows`, `deleteRows`, `insertColumns` and `deleteColumns`, each with
+the zero-based index of the first row or column and a count. CS adjusts references,
+areas and formulas for it:
+
+- **`CSReference.adjusted(for:)`** returns the reference after the change. References to
+  cells after the insertion point move; `$` markers make no difference, since the cells
+  themselves move. A range grows when rows are inserted inside it and shrinks when some
+  of its rows are deleted. A reference whose cells are all deleted becomes `#REF`. Whole
+  columns are unaffected by row changes, and whole rows by column changes.
+- **`CSArea.adjusted(for:)`** does the same for an area, and returns nil if the whole area
+  is deleted.
+- **`CSFormula.adjusted(for:sheet:formulaSheet:)`** returns the new source of a formula,
+  or nil if the formula has no reference to the changed sheet. `sheet` is the name of the
+  changed sheet and `formulaSheet` the name of the sheet the formula belongs to, so that
+  unqualified references are adjusted only in formulas of the changed sheet, and
+  `Data.B3` only where `Data` is the changed sheet.
+
+```swift
+let formula = try cs.makeFormula("sum(B2:B9) + Data.B4 + B12")
+try formula.adjusted(for: .deleteRows(at: 3, count: 2), sheet: "Data", formulaSheet: "Data")
+// "sum(B2:B7) + Data.#REF + B10"
+```
+
+**Formulas are adjusted, programs are not.** References in functions of the program, such
+as a function that reads `B5`, keep pointing at the same coordinates, as macro code does
+in other spreadsheet applications. Programs that read cells that may move are better
+written with named tables, or with values passed in from formulas.
+
+The host applies a change to its own model:
+
+1. Move the cells.
+2. Adjust the areas of named tables that are regions; a table whose header row is
+   deleted is removed.
+3. Replace each formula for which `adjusted(for:sheet:formulaSheet:)` returns a new source,
+   in all sheets, and compile it again.
+4. Clear all formula results, since the positions of everything have changed.
+
+**Copying cells.** Copying formulas to other cells uses `relocated(columns:rows:)` with
+the offset between the original cell and the target. *Fill down* copies the first row of
+a selection into the other rows, *fill right* the first column into the other columns,
+both relocating formulas.
+
+`CSGridSheet` implements all of this:
+
+```swift
+try sheet.insertRows(at: 4, count: 2)     // also deleteRows, insertColumns, deleteColumns
+let clip = sheet.copy(CSArea(columns: 0...1, rows: 2...5))
+sheet.paste(clip, column: 3, row: 2)      // relocates formulas by 3 columns
+sheet.fill(CSArea(columns: 2...2, rows: 1...9), direction: .down)
+```
+
+`CSCellClip` is what `copy` returns: the inputs of the cells as a user would type them,
+with the position they were copied from. It is `Codable` for a private pasteboard type,
+and `tsv` and `init(tsv:)` convert it to and from tab-separated text for other
+applications; pasting text without an origin does not relocate its formulas.
 
 ### Formulas in LispKit syntax
 
@@ -582,6 +680,7 @@ translates to, so `B4` reads a cell and `B2:B9` is a range.
   `|Q1 Data.A1|`.
 - **The current sheet** is `(current-sheet)`; `self` alone is an ordinary symbol in
   LispKit syntax, since Scheme code commonly uses it as a variable.
+- **Invalid references** are written `|#REF|`, or `|Data.#REF|` when qualified.
 - **Tables** are read with `table-ref`: `(table-ref Data 'Sales)`, or
   `(table-ref (current-sheet) 'Sales)` for a table of the current sheet. There is no
   member syntax in LispKit, so `Data.Sales` is just a variable.

@@ -79,6 +79,7 @@
           range->table
           cell-ref
           range-ref
+          cs-invalid-reference
           cell-id
           cell-id?
           cell-id-sheet
@@ -718,6 +719,10 @@
             (else
               (error "cell-ref expects a cell identifier, or a sheet, a column and a row"))))
 
+    ;; The invalid reference `#REF` maps to `(cs-invalid-reference)`
+    (define (cs-invalid-reference)
+      (error "invalid reference #REF: the referenced cells were deleted or lie off the sheet"))
+
     ;; Returns a range; references map to
     ;; `(range-ref sheet column1 row1 column2 row2 column1-abs row1-abs column2-abs row2-abs)`
     (define (range-ref sheet column1 row1 column2 row2 . abs)
@@ -817,6 +822,16 @@
                                     (cols (- column 1)
                                           (cons (cs-read-cell sheet column row #f) values))))
                               rows)))))))
+
+    ;; Returns the named table `name` of `sheet`. A table that is a region of the sheet is
+    ;; read from its cells, like `range->table`; other tables are data frames given by the
+    ;; sheet.
+    (define (table-ref sheet name)
+      (let ((area (cs-table-area sheet name)))
+        (if area
+            (range->table (make-cell-range (cs-sheet sheet)
+                                           (car area) (cadr area) (caddr area) (cadddr area)))
+            (cs-sheet-table sheet name))))
 
     ;; Converts range `r`, whose first row holds the column names, into a table
     (define (range->table r)

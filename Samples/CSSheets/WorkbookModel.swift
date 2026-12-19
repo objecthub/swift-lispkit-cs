@@ -7,6 +7,12 @@
 
 import Foundation
 import Observation
+import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 import LispKit
 import LispKitCS
 
@@ -69,12 +75,18 @@ final class WorkbookModel {
   /// The index of the current sheet
   var sheetIndex: Int = 0 {
     didSet {
-      self.selection = Position(column: 0, row: 0)
+      self.select(Position(column: 0, row: 0))
     }
   }
 
-  /// The selected cell of the current sheet
-  var selection = Position(column: 0, row: 0)
+  /// The selected cell of the current sheet, whose input the formula bar shows
+  private(set) var selection = Position(column: 0, row: 0)
+
+  /// The other corner of the selected area, if more than one cell is selected
+  private(set) var anchor: Position? = nil
+
+  /// The error of the last failed action on cells, e.g. deleting rows
+  var actionError: String? = nil
 
   /// The script
   var script: String = ""
@@ -204,17 +216,147 @@ final class WorkbookModel {
     return false
   }
 
-  /// Empties the selected cell.
+  // MARK: - Selection
+
+  /// The selected area: the selected cell, or the area between it and the anchor
+  var selectedArea: CSArea {
+    let other = self.anchor ?? self.selection
+    return CSArea(columns: min(self.selection.column, other.column)...max(self.selection.column,
+                                                                          other.column),
+                  rows: min(self.selection.row, other.row)...max(self.selection.row, other.row))
+  }
+
+  /// Selects the cell at `pos`; if `extend` is true, the selected area extends from the
+  /// selected cell (or the anchor) to it.
+  func select(_ pos: Position, extend: Bool = false) {
+    if extend {
+      if self.anchor == nil {
+        self.anchor = self.selection
+      }
+    } else {
+      self.anchor = nil
+    }
+    self.selection = pos
+    if self.anchor == pos {
+      self.anchor = nil
+    }
+  }
+
+  /// Selects `area`, with its top left cell as the selected cell.
+  func select(_ area: CSArea) {
+    self.selection = Position(column: area.columns.lowerBound, row: area.rows.lowerBound)
+    let corner = Position(column: area.columns.upperBound, row: area.rows.upperBound)
+    self.anchor = corner == self.selection ? nil : corner
+  }
+
+  /// Moves the selection by `columns` and `rows`; if `extend` is true, the selected area
+  /// is extended.
+  func moveSelection(columns: Int, rows: Int, extend: Bool = false) {
+    let size = self.gridSize
+    self.select(Position(column: min(max(0, self.selection.column + columns), size.columns - 1),
+                         row: min(max(0, self.selection.row + rows), size.rows - 1)),
+                extend: extend)
+  }
+
+  /// The area that a command on the cell at `pos` applies to: the selected area if it
+  /// contains `pos`, otherwise the cell, which is then selected
+  func target(_ pos: Position?) -> CSArea {
+    if let pos = pos, !self.selectedArea.contains(column: pos.column, row: pos.row) {
+      self.select(pos)
+    }
+    return self.selectedArea
+  }
+
+  // MARK: - Editing cells
+
+  /// Empties the cells of the selected area.
   func clearSelection() {
-    self.sheet.set(.void, column: self.selection.column, row: self.selection.row)
+    let area = self.selectedArea
+    for row in area.rows {
+      for column in area.columns {
+        self.sheet.set(.void, column: column, row: row)
+      }
+    }
     self.version += 1
   }
 
-  /// Moves the selection by `columns` and `rows`.
-  func moveSelection(columns: Int, rows: Int) {
-    let size = self.gridSize
-    self.selection = Position(column: min(max(0, self.selection.column + columns), size.columns - 1),
-                              row: min(max(0, self.selection.row + rows), size.rows - 1))
+  /// Copies the cells of the selected area to the clipboard.
+  func copySelection() {
+    Clipboard.write(self.sheet.copy(self.selectedArea))
+  }
+
+  /// Pastes the cells on the clipboard into the selected area, starting at its top left
+  /// cell, and selects them.
+  func paste() {
+    guard let clip = Clipboard.read() else {
+      return
+    }
+    let area = self.selectedArea
+    if let pasted = self.sheet.paste(clip, column: area.columns.lowerBound,
+                                     row: area.rows.lowerBound) {
+      self.select(pasted)
+    }
+    self.version += 1
+  }
+
+  /// Fills the selected area with its first row (`.down`) or first column (`.right`).
+  func fill(_ direction: CSGridSheet.FillDirection) {
+    self.sheet.fill(self.selectedArea, direction: direction)
+    self.version += 1
+  }
+
+  /// Inserts or deletes rows or columns of the current sheet; the selection stays where
+  /// it is, except that it remains within the grid.
+  func apply(_ change: CSSheetChange) {
+    do {
+      try self.sheet.apply(change)
+      self.actionError = nil
+    } catch let error as RuntimeError {
+      self.actionError = error.message
+    } catch {
+      self.actionError = error.localizedDescription
+    }
+    if !change.isInsertion {
+      self.select(Position(column: change.affectsRows ? self.selection.column
+                                                      : min(self.selection.column, change.index),
+                           row: change.affectsRows ? min(self.selection.row, change.index)
+                                                   : self.selection.row))
+    }
+    self.version += 1
+  }
+
+  // MARK: - Tables
+
+  /// The named tables of the current sheet that are regions of it, by name
+  var tableAreas: [(name: String, area: CSArea)] {
+    _ = self.version
+    return self.sheet.tableNames.compactMap { name in
+      self.sheet.tableArea(named: name).map { (name, $0) }
+    }
+  }
+
+  /// The name of the table whose region contains the cell at `pos`, if any
+  func table(at pos: Position) -> String? {
+    return self.tableAreas.first { $0.area.contains(column: pos.column, row: pos.row) }?.name
+  }
+
+  /// Defines the selected area as the named table `name`.
+  func defineTable(named name: String) {
+    do {
+      try self.sheet.defineTable(named: name, area: self.selectedArea)
+      self.actionError = nil
+    } catch let error as RuntimeError {
+      self.actionError = error.message
+    } catch {
+      self.actionError = error.localizedDescription
+    }
+    self.version += 1
+  }
+
+  /// Removes the named table `name` of the current sheet; its cells stay.
+  func removeTable(named name: String) {
+    self.sheet.set(table: nil, named: name)
+    self.version += 1
   }
 
   /// Describes the dependencies of a formula result, e.g. `B2, Data.A1:A9`
@@ -285,7 +427,8 @@ final class WorkbookModel {
   }
 
   /// Writes the sheets and the script back to the folder of the workbook. Named tables are
-  /// not written; they are data given by the files.
+  /// not written: tables of files are data given by the files, and tables defined as
+  /// regions of a sheet are not stored in CSV files.
   func save() throws {
     guard case .folder(let url) = self.source else {
       return
@@ -302,5 +445,47 @@ final class WorkbookModel {
     }
     try self.script.write(to: url.appendingPathComponent(WorkbookModel.scriptName),
                           atomically: true, encoding: .utf8)
+  }
+}
+
+///
+/// The clipboard: cells are copied as a `CSCellClip` in JSON, so that pasting moves the
+/// references of formulas, and as tab-separated text for other applications. Text copied
+/// elsewhere is pasted as tab-separated inputs.
+///
+enum Clipboard {
+
+  /// The type of copied cells
+  static let cellsType = "net.objecthub.CSSheets.cells"
+
+  static func write(_ clip: CSCellClip) {
+    let data = (try? JSONEncoder().encode(clip)) ?? Data()
+    #if os(macOS)
+    let pasteboard = NSPasteboard.general
+    pasteboard.clearContents()
+    pasteboard.setData(data, forType: NSPasteboard.PasteboardType(Clipboard.cellsType))
+    pasteboard.setString(clip.tsv, forType: .string)
+    #else
+    UIPasteboard.general.setItems([[Clipboard.cellsType: data,
+                                    UTType.utf8PlainText.identifier: clip.tsv]])
+    #endif
+  }
+
+  static func read() -> CSCellClip? {
+    #if os(macOS)
+    let pasteboard = NSPasteboard.general
+    let data = pasteboard.data(forType: NSPasteboard.PasteboardType(Clipboard.cellsType))
+    let text = pasteboard.string(forType: .string)
+    #else
+    let data = UIPasteboard.general.data(forPasteboardType: Clipboard.cellsType)
+    let text = UIPasteboard.general.string
+    #endif
+    if let data = data, let clip = try? JSONDecoder().decode(CSCellClip.self, from: data) {
+      return clip
+    }
+    if let text = text, !text.isEmpty {
+      return CSCellClip(tsv: text.hasSuffix("\n") ? text : text + "\n")
+    }
+    return nil
   }
 }

@@ -921,6 +921,9 @@ public final class CSTranslator {
   }
 
   private func translate(reference ref: CSReference, sheet: Expr) -> Expr {
+    if ref.isInvalid {
+      return self.call("cs-invalid-reference")
+    }
     if ref.isCell {
       return self.call("cell-ref", sheet, self.coordinate(ref.from.column),
                        self.coordinate(ref.from.row), .makeBoolean(ref.from.columnAbsolute),

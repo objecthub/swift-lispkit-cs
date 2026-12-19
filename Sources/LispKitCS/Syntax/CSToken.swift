@@ -101,14 +101,26 @@ public struct CSDate: Equatable, Hashable {
 
 ///
 /// A spreadsheet reference [F5]. Columns and rows are zero-based; `nil` stands for the
-/// missing coordinate of a whole column or row.
+/// missing coordinate of a whole column or row. An *invalid reference*, written `#REF`,
+/// replaces a reference to cells that were deleted or that a copied formula would place
+/// off the sheet; it has no coordinates, and reading it is an error.
 ///
 public struct CSReference: Equatable, Hashable, CustomStringConvertible {
   public enum Kind: Equatable, Hashable {
     case cell
     case column
     case row
+    case invalid
   }
+
+  /// The invalid reference `#REF`
+  public static let invalid = CSReference(kind: .invalid,
+                                          from: Coordinate(column: nil,
+                                                           row: nil,
+                                                           columnAbsolute: false,
+                                                           rowAbsolute: false),
+                                          to: nil,
+                                          text: "#REF")
 
   public struct Coordinate: Equatable, Hashable {
     public var column: Int?
@@ -126,6 +138,11 @@ public struct CSReference: Equatable, Hashable, CustomStringConvertible {
 
   public var isCell: Bool {
     return self.kind == .cell && self.to == nil
+  }
+
+  /// Is this the invalid reference `#REF`?
+  public var isInvalid: Bool {
+    return self.kind == .invalid
   }
 
   public var description: String {
