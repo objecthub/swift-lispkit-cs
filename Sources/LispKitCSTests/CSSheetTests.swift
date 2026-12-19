@@ -363,6 +363,52 @@ import LispKit
     #expect(sheet.usedArea == CSArea(columns: 0...1, rows: 0...2))
   }
 
+  @Test func inputs() throws {
+    let sheet = try self.book.addSheet(named: "Inputs")
+    let inputs = ["=A2 * 2", "#=(* A2 2)", "21", "2.5", "true", "'123", "'true", "'",
+                  "'=x", "''quoted", "text", "a, b", "say \"hi\""]
+    for (row, input) in inputs.enumerated() {
+      try sheet.set(input: input, column: 0, row: row)
+    }
+    #expect(try sheet.input("A1") == "=A2 * 2")
+    #expect(try sheet.input("A2") == "#=(* A2 2)")
+    #expect(try sheet.input("A4") == "2.5")
+    #expect(try sheet.input("A5") == "true")
+    // Strings that would not be read as strings get a leading `'`
+    #expect(try sheet.input("A6") == "'123")
+    #expect(try cell("A6", on: sheet) == "\"123\"")
+    #expect(try sheet.input("A8") == "'")
+    #expect(try cell("A8", on: sheet) == "\"\"")
+    #expect(try sheet.input("A9") == "'=x")
+    #expect(try sheet.input("A10") == "''quoted")
+    #expect(try cell("A10", on: sheet) == "\"'quoted\"")
+    #expect(try sheet.input("A11") == "text")
+    #expect(try sheet.input("A14") == "")
+    // Values without an input of their own
+    sheet.set(.pair(.fixnum(1), .null), column: 1, row: 0)
+    #expect(try sheet.input("B1") == "=[1]")
+    // A round trip through CSV keeps the inputs
+    let copy = try self.book.addSheet(named: "Copy", csv: sheet.csv)
+    for row in 0..<inputs.count {
+      for column in 0..<2 {
+        #expect(copy.input(column: column, row: row) == sheet.input(column: column, row: row))
+      }
+    }
+    #expect(sheet.csv.contains("\"a, b\""))
+    #expect(sheet.csv.contains("\"say \"\"hi\"\"\""))
+  }
+
+  @Test func csvWithFormulas() throws {
+    let sheet = try self.book.addSheet(named: "Sums", csv: """
+      1,2,"=sum([A1, B1])"
+      "'=not a formula","#=(+ A1 B1)"
+      """)
+    #expect(try sheet.text("C1") == "3")
+    #expect(try sheet.text("B2") == "3")
+    #expect(try sheet.input("A2") == "'=not a formula")
+    #expect(sheet.csv == "1,2,\"=sum([A1, B1])\"\n'=not a formula,#=(+ A1 B1)\n")
+  }
+
   /// The host side of the tour in Documentation/Sheets.md: the Store example, its
   /// dependencies, invalidation, and functions defined after formulas were read.
   @Test func storeTour() throws {

@@ -181,3 +181,57 @@ package dependency and use the product `LispKitCS`. Since LispKit's package does
 bundle LispKit's resources, the app has to provide them, e.g. by copying
 `Sources/LispKit/Resources` of LispKit into its bundle and adding the directories to the
 search paths of the LispKit context.
+
+## Sample app: CS Sheets
+
+[Samples/CSSheets](Samples/CSSheets) is a small spreadsheet app for macOS 26 and iOS 26,
+built with SwiftUI by the schemes `CSSheets` and `CSSheets iOS`. It shows how an app embeds
+LispKit CS:
+
+- `WorkbookModel` owns a LispKit context, its `CSContext` and a `CSWorkbook`. A workbook
+  is a sample bundled from [Examples](Examples) (`Store` with its tables, `Budget`) or a
+  folder of CSV files: each `Name.csv` becomes a sheet and `Name.Table.csv` a named table
+  of it; `Script.lcs` in the folder is the workbook's script.
+- The grid shows the values of cells, computing formulas when they are shown; failed
+  formulas show `#ERROR`. The status line shows the selected cell's error or the cells
+  and tables its formula depends on.
+- The formula bar shows the input of the selected cell (`=…` for a CS formula, `#=…` for
+  a formula in LispKit syntax, `'…` for text) with highlighting, error underlines, bracket
+  matching and completion. While a formula is edited, the cells it refers to are outlined
+  in the grid. Return stores the input (`CSGridSheet.set(input:column:row:)`); an input
+  with a syntax error stays in the formula bar with its error.
+- The script editor (an inspector) adds an outline of the definitions and go to
+  definition (⌃⌘J), which select the definition and scroll to it. Run (⌘R) evaluates the script in the workbook's environment, so that formulas
+  can call its functions, and recomputes all formulas; `display` output goes to the
+  console below the script.
+- Save (⌘S) writes the sheets (`CSGridSheet.csv`) and the script back to a workbook's
+  folder.
+
+```bash
+xcodebuild build -project LispKitCS.xcodeproj -scheme CSSheets -destination 'platform=macOS' -derivedDataPath build-app
+```
+
+```bash
+open build-app/Build/Products/Debug/CSSheets.app
+```
+
+The app uses its own build folder, so that it does not replace the `LispKitCS.framework`
+next to the REPL.
+
+Clicking the selected cell again, or the formula bar, edits it; Escape cancels the edit.
+Completions appear while a name is typed; in the script, Escape also shows them on
+request. On macOS, they appear at the cursor; Tab or Return accepts one and the arrow keys
+select one. On iOS, they appear in a bar above the keyboard; with a hardware keyboard, Tab
+and the arrow keys work as on macOS. In the script, Return keeps the indentation of the
+line, one level more after an opening bracket.
+
+Both editors are native text views (`NSTextView`, `UITextView`) wrapped for SwiftUI in
+[CodeEditor.swift](Samples/CSSheets/CodeEditor.swift). The view model analyzes the text
+with `CSSourceAnalysis` after a pause in typing and sets the highlights, error underlines
+and the matching bracket as attributes of the text storage, using the analysis' UTF-16
+ranges directly. A native text view, unlike SwiftUI's `TextEditor`, can scroll to a
+range and take the focus when the code asks for it, e.g. for go to definition.
+
+The app is a sample, not a spreadsheet product. It evaluates everything on the main
+thread, so a long-running script or formula blocks the UI. Changes to cells cannot be
+undone, and there is no copy and paste of cells and no formatting.

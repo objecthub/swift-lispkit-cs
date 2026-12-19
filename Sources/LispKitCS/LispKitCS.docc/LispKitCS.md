@@ -120,6 +120,9 @@ let partner = analysis.matchingBracket(atUTF16Offset: cursor)
 let completions = analysis.completions(atUTF16Offset: cursor)  // replace completions.range
 ```
 
+The sample app CS Sheets in the repository (`Samples/CSSheets`) uses these APIs in a
+SwiftUI formula bar and script editor, together with a ``CSWorkbook``.
+
 Names introduced by the translation are qualified with the CS core environment
 (``CSCoreEnvironment``), so user definitions such as `list := 5` never change the meaning
 of CS syntax. The runtime support lives in the Scheme library `(lispkit cs runtime)`, which

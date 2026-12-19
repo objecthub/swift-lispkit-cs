@@ -246,11 +246,14 @@ public final class CSGridSheet: CSSheet {
   }
 
   /// Sets a cell to `input`, as if it was typed into the cell: a formula in CS syntax if it
-  /// starts with `=`, a formula in LispKit syntax if it starts with `#=`, an exact integer,
-  /// a floating-point number or a boolean (`true`, `false`, in any case) if it is one, an
-  /// empty cell if it is empty, and a string otherwise.
+  /// starts with `=`, a formula in LispKit syntax if it starts with `#=`, the text after `'`
+  /// as a string if it starts with `'` (e.g. `'123` for the string "123"), an exact
+  /// integer, a floating-point number or a boolean (`true`, `false`, in any case) if it is
+  /// one, an empty cell if it is empty, and a string otherwise.
   public func set(input: String, column: Int, row: Int) throws {
-    if input.hasPrefix("=") {
+    if input.hasPrefix("'") {
+      self.set(.makeString(String(input.dropFirst())), column: column, row: row)
+    } else if input.hasPrefix("=") {
       try self.set(formula: String(input.dropFirst()), syntax: .cs, column: column, row: row)
     } else if input.hasPrefix("#=") {
       try self.set(formula: String(input.dropFirst(2)), syntax: .lispkit,
@@ -295,6 +298,58 @@ public final class CSGridSheet: CSSheet {
   }
 
   // MARK: - Reading cells
+
+  /// Returns the input of the cell at `column` and `row`: the text that sets the cell to
+  /// its content when it is typed into the cell (see `set(input:column:row:)`), e.g. for a
+  /// formula bar. A formula is returned with its leading `=` or `#=`, and a string that
+  /// would not be read as a string, e.g. "123", with a leading `'`. Values that have no
+  /// input of their own, e.g. lists, are returned as formulas computing them.
+  public func input(column: Int, row: Int) -> String {
+    switch self.cells[Position(column: column, row: row)] {
+      case .none:
+        return ""
+      case .value(let value):
+        return self.input(of: value)
+      case .formula(let formula, _):
+        return (formula.syntax == .cs ? "=" : "#=") + formula.source
+    }
+  }
+
+  /// Returns the input of the cell with name `name`, e.g. `B3`.
+  public func input(_ name: String) throws -> String {
+    guard let ref = CSReferenceName.parse(name), ref.isCell,
+          let column = ref.from.column, let row = ref.from.row else {
+      throw RuntimeError.custom("error", "invalid cell name $0", [.makeString(name)])
+    }
+    return self.input(column: column, row: row)
+  }
+
+  /// Returns the input that sets a cell to `value`.
+  private func input(of value: Expr) -> String {
+    switch value {
+      case .void:
+        return ""
+      case .fixnum(let num):
+        return String(num)
+      case .flonum(let num) where num.isFinite:
+        return String(num)
+      case .true:
+        return "true"
+      case .false:
+        return "false"
+      case .string(let str):
+        let text = str as String
+        if text.hasPrefix("'") || text.hasPrefix("=") || text.hasPrefix("#=") {
+          return "'" + text
+        }
+        if case .string(_) = CSGridSheet.value(of: text) {
+          return text
+        }
+        return "'" + text
+      default:
+        return "=" + self.workbook.cs.write(value)
+    }
+  }
 
   /// Returns the formula of a formula cell, or nil.
   public func formula(column: Int, row: Int) -> CSFormula? {
@@ -401,18 +456,53 @@ public final class CSGridSheet: CSSheet {
 
   /// Sets the cells of this sheet to the content of CSV text `csv`, starting at `A1`. Each
   /// unquoted field is read as if it was typed into its cell (see `set(input:column:row:)`),
-  /// so fields starting with `=` are formulas; quoted fields are strings. Empty fields
-  /// leave their cells empty.
+  /// so fields starting with `=` are formulas. Quoted fields are strings, except fields
+  /// starting with `=` or `#=`, which are formulas, and fields starting with `'`, which
+  /// are the strings after the `'`. Empty fields leave their cells empty.
   public func load(csv: String) throws {
     for (row, fields) in CSGridSheet.parse(csv: csv).enumerated() {
       for (column, field) in fields.enumerated() {
         if field.quoted {
-          self.set(.makeString(field.text), column: column, row: row)
+          if field.text.hasPrefix("=") || field.text.hasPrefix("#=") ||
+             field.text.hasPrefix("'") {
+            try self.set(input: field.text, column: column, row: row)
+          } else {
+            self.set(.makeString(field.text), column: column, row: row)
+          }
         } else if !field.text.isEmpty {
           try self.set(input: field.text, column: column, row: row)
         }
       }
     }
+  }
+
+  /// The content of this sheet as CSV text, starting at `A1`: the inputs of the cells (see
+  /// `input(column:row:)`), quoted if they contain a comma, a quotation mark or a line
+  /// break. `load(csv:)` reads the text back into the same cells. Trailing empty fields of
+  /// a row are left out.
+  public var csv: String {
+    guard let area = self.usedArea else {
+      return ""
+    }
+    var lines: [String] = []
+    for row in 0...area.rows.upperBound {
+      var fields = (0...area.columns.upperBound).map { column in
+        CSGridSheet.csvField(self.input(column: column, row: row))
+      }
+      while fields.last == "" {
+        fields.removeLast()
+      }
+      lines.append(fields.joined(separator: ","))
+    }
+    return lines.joined(separator: "\n") + "\n"
+  }
+
+  /// Returns `input` as a CSV field.
+  private static func csvField(_ input: String) -> String {
+    guard input.contains(where: { $0 == "," || $0 == "\"" || $0.isNewline }) else {
+      return input
+    }
+    return "\"" + input.replacingOccurrences(of: "\"", with: "\"\"") + "\""
   }
 
   /// Splits CSV text into records of fields (RFC 4180, with `,` as separator).

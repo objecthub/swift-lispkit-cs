@@ -369,9 +369,9 @@ by the tests, the examples and the REPL, and serve as a starting point for hosts
 
 | Phase | `CSWorkbook` and `CSGridSheet` |
 |---|---|
-| 1 | `CSWorkbook(cs:env:)` uses a given environment; `addSheet(named:)` creates and binds a sheet; `addSheet(contentsOf:)` reads it from a CSV file, with fields starting with `=` as formulas and fields starting with `#=` as formulas in LispKit syntax, and attaches files `Name.Table.csv` next to `Name.csv` as named tables |
+| 1 | `CSWorkbook(cs:env:)` uses a given environment; `addSheet(named:)` creates and binds a sheet; `addSheet(contentsOf:)` reads it from a CSV file, with fields starting with `=` as formulas and fields starting with `#=` as formulas in LispKit syntax, and attaches files `Name.Table.csv` next to `Name.csv` as named tables; `csv` writes a sheet back as CSV text |
 | 2 | left to the host: `cs.eval(program:options:in:)` with the workbook's `env` |
-| 3 | `set(formula:syntax:column:row:)` and `set(_:to:)` compile a formula when it is entered |
+| 3 | `set(formula:syntax:column:row:)` and `set(_:to:)` compile a formula when it is entered; `set(input:column:row:)` takes what a user types: `=…` and `#=…` are formulas, `'…` is text (`'123` is the string "123"), numbers and booleans are values, and anything else is a string; `input(column:row:)` returns that text for a formula bar |
 | 4 | `result(column:row:)` returns the stored result, or evaluates a pending formula; `text(column:row:)` returns what the cell shows, in the syntax of its formula; `recalculate()` evaluates all pending formulas; `computed` stores results with their dependencies |
 | 5 | `set(…)` and `set(table:named:)` clear the dependent results transitively, across the sheets of the workbook; `invalidateFormulas()` clears all results after a program change |
 
