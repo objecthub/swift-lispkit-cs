@@ -4,9 +4,19 @@ Conventional syntax for LispKit.
 
 LispKit CS is an infix syntax for the Scheme implementation
 [LispKit](https://github.com/objecthub/swift-lispkit). CS programs are parsed, translated
-into ordinary LispKit expressions and evaluated by LispKit. The syntax is specified in
-[Grammar.bnf](Sources/LispKitCS/Grammar.bnf); the design decisions are explained in
-[GrammarReview.md](Documentation/GrammarReview.md).
+into ordinary LispKit expressions and evaluated by LispKit.
+
+## Documentation
+
+- [Language.md](Documentation/Language.md): the LispKit CS language
+- [Library.md](Documentation/Library.md): the procedures of the library `(lispkit cs)`
+- [Sheets.md](Documentation/Sheets.md): sheets, tables and formulas for spreadsheet
+  applications
+- [Grammar.bnf](Sources/LispKitCS/Grammar.bnf): the grammar of LispKit CS
+- [GrammarReview.md](Documentation/GrammarReview.md): the design decisions behind the
+  syntax
+
+The code examples of `Language.md` and `Library.md` are run by the test suite.
 
 ## Building
 
@@ -107,6 +117,12 @@ xcodebuild build -project LispKitCS.xcodeproj -scheme lispkit-cs -destination 'p
 ```bash
 build/Build/Products/Debug/lispkit-cs
 ```
+
+Keep this build folder for the REPL. Building another scheme, such as `LispKitCS`, into
+the same folder makes Xcode delete `LispKitTools.framework` as a stale file, since that
+scheme does not use it, and `lispkit-cs` then fails to start with "Library not loaded:
+@rpath/LispKitTools.framework". Building the `lispkit-cs` scheme again restores the
+framework.
 
 ```
 cs> xs := [3, 1, 2]

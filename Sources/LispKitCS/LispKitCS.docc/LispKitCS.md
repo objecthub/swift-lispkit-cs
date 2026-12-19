@@ -21,8 +21,9 @@ size(t) := match t {
 }
 ```
 
-The syntax is specified in `Grammar.bnf`; `Documentation/GrammarReview.md` explains the
-design decisions.
+The language is described in `Documentation/Language.md` and the procedures of the
+library `(lispkit cs)` in `Documentation/Library.md`. The syntax is specified in
+`Grammar.bnf`; `Documentation/GrammarReview.md` explains the design decisions.
 
 Use ``CSContext`` to parse and evaluate CS code on top of a LispKit `Context`. There is one
 CS context per LispKit context: the LispKit context owns it, and ``CSContext/shared(in:)``

@@ -217,6 +217,12 @@
             "LispKitCSTests/compile-sources",
             "LispKitCSTests iOS/compile-sources",
           ],
+        }, {
+          "path": "CSDocumentationTests.swift",
+          "target-membership": [
+            "LispKitCSTests/compile-sources",
+            "LispKitCSTests iOS/compile-sources",
+          ],
         },
       ],
     }, {
@@ -268,8 +274,10 @@
       "kind": "group",
       "path": "Documentation",
       "children": [
-        { "path": "GrammarReview.md" },
+        { "path": "Language.md" },
+        { "path": "Library.md" },
         { "path": "Sheets.md" },
+        { "path": "GrammarReview.md" },
       ],
     }, {
       "kind": "group",
