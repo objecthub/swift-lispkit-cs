@@ -22,6 +22,11 @@ public final class CSTranslator {
   public let diagnostics: CSDiagnostics
   private let symbols: SymbolTable
 
+  /// Set by `CSToLispKit` to produce readable LispKit code instead of code for evaluation:
+  /// names are not qualified, statements are marked for attaching comments, `match` uses
+  /// the `match` form of `(lispkit datatype)`, and references are reference symbols.
+  var readable: CSReadableTranslation? = nil
+
   public init(core: CSCoreEnvironment, diagnostics: CSDiagnostics = CSDiagnostics()) {
     self.core = core
     self.diagnostics = diagnostics
@@ -48,10 +53,35 @@ public final class CSTranslator {
     }
   }
 
+  /// Translates a program into readable code: definitions that map to several forms are
+  /// not grouped with `begin`.
+  func readableProgram(_ statements: [CSStatement]) -> [Expr] {
+    let container = self.readable?.container(statements)
+    var res: [Expr] = []
+    for (i, statement) in statements.enumerated() {
+      var exprs: [Expr]
+      switch statement {
+        case .definition(let definition):
+          exprs = self.translate(definition: definition)
+        default:
+          exprs = [self.translate(topLevel: statement)]
+      }
+      if let container = container, let readable = self.readable, !exprs.isEmpty {
+        exprs[0] = readable.mark(exprs[0], container: container, index: i)
+      }
+      res.append(contentsOf: exprs)
+    }
+    return res
+  }
+
   // MARK: - Helpers
 
-  /// A core-qualified symbol.
+  /// A core-qualified symbol; a plain symbol in readable code.
   private func c(_ name: String) -> Expr {
+    if let readable = self.readable {
+      readable.coreNames.insert(name)
+      return self.u(name)
+    }
     return self.core.expr(name)
   }
 
@@ -262,10 +292,18 @@ public final class CSTranslator {
     self.checkDuplicates(statements.compactMap {
       if case .definition(let d) = $0 { return d } else { return nil }
     })
-    return self.bodySequence(statements[...])
+    return self.bodySequence(statements[...], container: self.readable?.container(statements))
   }
 
-  private func bodySequence(_ statements: ArraySlice<CSStatement>) -> [Expr] {
+  private func bodySequence(_ statements: ArraySlice<CSStatement>,
+                            container: Int? = nil) -> [Expr] {
+    /// Marks the first of the expressions of statement `i` in readable code
+    func marked(_ exprs: [Expr], _ i: Int) -> [Expr] {
+      guard let container = container, let readable = self.readable, !exprs.isEmpty else {
+        return exprs
+      }
+      return [readable.mark(exprs[0], container: container, index: i)] + exprs.dropFirst()
+    }
     var result: [Expr] = []
     var afterExpression = false
     var endsWithDefinition = false
@@ -274,13 +312,13 @@ public final class CSTranslator {
         case .definition(let definition):
           if afterExpression {
             result.append(self.list([self.c("let"), .null] +
-                                    self.bodySequence(statements[i...])))
+                                    self.bodySequence(statements[i...], container: container)))
             return result
           }
-          result.append(contentsOf: self.translate(definition: definition))
+          result.append(contentsOf: marked(self.translate(definition: definition), i))
           endsWithDefinition = true
         case .expression(let expr):
-          result.append(self.translate(expr))
+          result.append(contentsOf: marked([self.translate(expr)], i))
           afterExpression = true
           endsWithDefinition = false
         case .importDecl(_, _):
@@ -320,6 +358,9 @@ public final class CSTranslator {
   // MARK: - Expressions
 
   public func translate(_ expr: CSExpr) -> Expr {
+    if let readable = self.readable {
+      readable.check(expr)
+    }
     switch expr {
       case .literal(let value, _):
         return value
@@ -334,6 +375,9 @@ public final class CSTranslator {
       case .date(let date, _):
         return self.translate(date: date)
       case .reference(let ref, _):
+        if self.readable != nil {
+          return self.u(ref.isInvalid ? "#REF" : ref.text)
+        }
         return self.translate(reference: ref, sheet: .false)
       case .selfSheet(_):
         return self.call("current-sheet")
@@ -351,6 +395,13 @@ public final class CSTranslator {
       case .member(let obj, let name, _):
         return self.call("member-ref", self.translate(obj), self.quote(self.u(name)))
       case .sheetReference(let obj, let ref, _):
+        if self.readable != nil {
+          if case .ident(let name) = obj {
+            return self.u(name.name + "." + (ref.isInvalid ? "#REF" : ref.text))
+          } else if case .selfSheet(_) = obj {
+            return self.u(ref.isInvalid ? "#REF" : ref.text)
+          }
+        }
         if case .selfSheet(_) = obj {
           return self.translate(reference: ref, sheet: .false)
         }
@@ -745,6 +796,9 @@ public final class CSTranslator {
   private func translate(match subject: CSExpr,
                          _ cases: [CSMatchCase],
                          _ defaultBody: [CSStatement]?) -> Expr {
+    if self.readable != nil && cases.allSatisfy({ $0.patterns.allSatisfy(self.isReadable) }) {
+      return self.readableMatch(subject, cases, defaultBody)
+    }
     let x = self.gensym("subject")
     var result = defaultBody.map(self.block) ??
                  self.call("error", self.string("no matching case for $0"), x)
@@ -863,6 +917,58 @@ public final class CSTranslator {
                                                               success: success, fail: fail),
                                           fail: fail)),
                      fail)
+  }
+
+  /// Returns true if `pattern` means the same in the `match` form of `(lispkit datatype)`.
+  private func isReadable(_ pattern: CSPattern) -> Bool {
+    switch pattern {
+      case .variable(_), .literal(_, _), .quoted(_, _), .value(_, _):
+        return true
+      case .list(let patterns, _, _):
+        return patterns.allSatisfy(self.isReadable)
+      case .cons(let patterns, _):
+        switch patterns.last! {
+          case .variable(_), .list(_, _, _):
+            return patterns.allSatisfy(self.isReadable)
+          default:
+            return false
+        }
+      case .variant(_, let args, _):
+        return args.allSatisfy(self.isReadable)
+      case .binding(let pattern, _, _):
+        return self.isReadable(pattern)
+    }
+  }
+
+  /// A `match` form of `(lispkit datatype)`.
+  private func readableMatch(_ subject: CSExpr,
+                             _ cases: [CSMatchCase],
+                             _ defaultBody: [CSStatement]?) -> Expr {
+    var clauses: [Expr] = []
+    for c in cases {
+      let patterns = c.patterns.map(self.translate(pattern:))
+      var clause = [patterns.count == 1 ? patterns[0] : self.list([self.u("or")] + patterns)]
+      if let guardExpr = c.guardExpr {
+        clause.append(self.u("where"))
+        clause.append(self.translate(guardExpr))
+      }
+      clauses.append(self.list(clause + self.caseBody(c.body)))
+    }
+    if let defaultBody = defaultBody {
+      clauses.append(self.list([self.u("else")] + self.caseBody(defaultBody)))
+    }
+    return self.list([self.c("match"), self.translate(subject)] + clauses)
+  }
+
+  /// The body of a case as a sequence of expressions.
+  private func caseBody(_ statements: [CSStatement]) -> [Expr] {
+    let hasDefinitions = statements.contains {
+      if case .definition(_) = $0 { return true } else { return false }
+    }
+    if statements.isEmpty || hasDefinitions {
+      return [self.block(statements)]
+    }
+    return self.body(statements)
   }
 
   /// The `(lispkit datatype)` form of a pattern, used for `define-pattern`.

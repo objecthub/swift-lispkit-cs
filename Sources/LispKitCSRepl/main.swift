@@ -28,6 +28,9 @@ import LispKitTools
 /// first sheet is the current sheet of the REPL, so `A1` and `self` refer to it, and fields
 /// starting with `=` are formulas. Sheets are kept in a `CSWorkbook`.
 ///
+/// `--format`, `--to-lispkit` and `--to-cs` print the program file formatted, converted
+/// into LispKit syntax, or converted from LispKit syntax into CS, instead of running it.
+///
 final class CSReplTool: LispKitRepl {
 
   /// Flag that enables spreadsheet references; registered with `flags` in the initializer
@@ -35,6 +38,11 @@ final class CSReplTool: LispKitRepl {
 
   /// CSV files to load as sheets
   private(set) var sheets: RepeatedArgument<String>!
+
+  /// Flags that print the program file formatted or converted instead of running it
+  private(set) var format: Option!
+  private(set) var toLispKit: Option!
+  private(set) var toCS: Option!
 
   /// The workbook with the sheets loaded with `--sheet`
   private(set) var workbook: CSWorkbook?
@@ -66,6 +74,15 @@ final class CSReplTool: LispKitRepl {
                                      description: "Loads a CSV file as a sheet; the first " +
                                                   "sheet is the current sheet.",
                                      greedy: false)
+    self.format = self.flags.option(nil, "format",
+                                    description: "Prints the CS program file formatted " +
+                                                 "instead of running it.")
+    self.toLispKit = self.flags.option(nil, "to-lispkit",
+                                       description: "Prints the CS program file in LispKit " +
+                                                    "syntax instead of running it.")
+    self.toCS = self.flags.option(nil, "to-cs",
+                                  description: "Prints the LispKit program file in CS " +
+                                               "syntax instead of running it.")
   }
 
   // MARK: - Configuration
@@ -199,6 +216,9 @@ final class CSReplTool: LispKitRepl {
     guard let context = self.context else {
       return false
     }
+    if self.format.wasSet || self.toLispKit.wasSet || self.toCS.wasSet {
+      return self.convert(file: path)
+    }
     let res = self.evaluate(file: path)
     if context.evaluator.exitTriggered {
       return self.handleExit(with: context.evaluator.exitObject ?? .true)
@@ -208,6 +228,34 @@ final class CSReplTool: LispKitRepl {
       return false
     }
     return true
+  }
+
+  /// Prints the program in file `path` formatted or converted, with its diagnostics.
+  private func convert(file path: String) -> Bool {
+    guard let cs = self.cs else {
+      return false
+    }
+    guard let source = try? String(contentsOfFile: path, encoding: .utf8) else {
+      print("cannot read \(path)")
+      return false
+    }
+    let result: CSFormatResult
+    if self.toLispKit.wasSet {
+      result = cs.convert(program: source, from: .cs, to: .lispkit, options: self.options)
+    } else if self.toCS.wasSet {
+      result = cs.convert(program: source, from: .lispkit, to: .cs, options: self.options)
+    } else {
+      result = cs.format(program: source, options: self.options)
+    }
+    for diagnostic in result.diagnostics {
+      FileHandle.standardError.write(
+        "\(path):\(diagnostic)\n".data(using: .utf8)!)
+    }
+    if let text = result.text {
+      print(text, terminator: "")
+      return true
+    }
+    return false
   }
 
   /// Evaluates one complete CS input.

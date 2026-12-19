@@ -196,7 +196,13 @@
 
     ;; Concatenation `&` (D5)
 
-    (define (cs-append a b)
+    (define (cs-append a . rest)
+      (let loop ((res a) (rest rest))
+        (if (pair? rest)
+            (loop (cs-append2 res (car rest)) (cdr rest))
+            res)))
+
+    (define (cs-append2 a b)
       (cond ((and (list? a) (list? b))
               (append a b))
             ((and (cs-vector? a) (cs-vector? b))

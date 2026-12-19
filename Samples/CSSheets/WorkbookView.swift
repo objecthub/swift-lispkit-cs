@@ -277,6 +277,13 @@ struct ScriptPanel: View {
         }
         .keyboardShortcut("j", modifiers: [.command, .control])
         .labelStyle(.iconOnly)
+        Button("Format Script", systemImage: "text.alignleft") {
+          if let text = self.model.format(script: self.editor.text), text != self.editor.text {
+            self.editor.replaceText(text)
+          }
+        }
+        .keyboardShortcut("f", modifiers: [.shift, .option])
+        .labelStyle(.iconOnly)
       }
       #if os(macOS)
       .padding(8)

@@ -113,6 +113,31 @@ final class CodeEditorModel {
     self.analyze(showCompletions: false)
   }
 
+  /// Replaces the whole text as an edit that can be undone, e.g. by the formatted text,
+  /// and keeps the cursor on its line.
+  func replaceText(_ string: String) {
+    guard let view = self.view else {
+      self.setText(string)
+      return
+    }
+    let old = self.text as NSString
+    let line = old.substring(to: min(view.selectedUTF16Range.location, old.length))
+                  .components(separatedBy: "\n").count - 1
+    view.replace(NSRange(location: 0, length: old.length), with: string)
+    // The start of the same line in the new text
+    var offset = 0
+    let new = string as NSString
+    for _ in 0..<line {
+      let next = new.range(of: "\n", range: NSRange(location: offset, length: new.length - offset))
+      guard next.location != NSNotFound else {
+        break
+      }
+      offset = next.location + 1
+    }
+    view.selectedUTF16Range = NSRange(location: offset, length: 0)
+    view.scrollToVisible(view.selectedUTF16Range)
+  }
+
   /// Called by the text view when the user changed the text: schedules an analysis.
   fileprivate func textDidChange() {
     guard let view = self.view else {

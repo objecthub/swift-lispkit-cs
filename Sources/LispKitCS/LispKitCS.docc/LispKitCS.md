@@ -128,6 +128,19 @@ let partner = analysis.matchingBracket(atUTF16Offset: cursor)
 let completions = analysis.completions(atUTF16Offset: cursor)  // replace completions.range
 ```
 
+``CSContext/format(program:options:format:)`` and ``CSContext/format(formula:options:format:)``
+print CS code in a standard layout (``CSFormatOptions``), keeping its comments; code with
+syntax errors is not formatted. ``CSContext/convert(program:from:to:options:format:)`` and
+``CSContext/convert(formula:from:to:options:format:)`` convert code between CS and LispKit
+syntax, e.g. a formula `B10 * (1 + B4)` into `(* B10 (+ 1 B4))` and back. Both return a
+``CSFormatResult`` with the text and the diagnostics: errors, or warnings for code that
+the target syntax can only express in a longer form or embed with `@(…)`.
+
+```swift
+let formatted = cs.format(program: script).text
+let scheme = cs.convert(formula: "B10 * (1 + B4)", from: .cs, to: .lispkit).text
+```
+
 The sample app CS Sheets in the repository (`Samples/CSSheets`) uses these APIs in a
 SwiftUI formula bar and script editor, together with a ``CSWorkbook``.
 
@@ -170,6 +183,11 @@ references enabled as in that code (``CSContext/currentOptions``).
 - ``CSRepl``
 - ``CSReplResult``
 - ``CSNativeLibrary``
+
+### Formatting and conversion
+
+- ``CSFormatResult``
+- ``CSFormatOptions``
 
 ### Editor support
 

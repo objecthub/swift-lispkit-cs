@@ -412,6 +412,44 @@ final class WorkbookModel {
     self.version += 1
   }
 
+  /// Formats the script `source`. Returns nil and reports the reason in the console if it
+  /// has syntax errors, which the script editor shows, too.
+  func format(script source: String) -> String? {
+    let result = self.cs.format(program: source, options: WorkbookModel.scriptOptions)
+    if result.text == nil {
+      self.console += "error: the script has syntax errors and cannot be formatted\n"
+    }
+    return result.text
+  }
+
+  /// Converts the formula of the cell at `pos` into the other syntax: CS formulas into
+  /// LispKit syntax and the other way round. Code without a form in the target syntax
+  /// is converted to an equivalent; the warnings saying so go to the console.
+  func convertFormula(_ pos: Position) {
+    guard let formula = self.sheet.formula(column: pos.column, row: pos.row) else {
+      return
+    }
+    let target: CSSyntax = formula.syntax == .cs ? .lispkit : .cs
+    let result = self.cs.convert(formula: formula.source, from: formula.syntax, to: target)
+    let name = WorkbookModel.name(pos)
+    for diagnostic in result.diagnostics {
+      self.console += "\(name): \(diagnostic.isError ? "error" : "warning"): " +
+                      "\(diagnostic.message)\n"
+    }
+    guard let text = result.text else {
+      self.actionError = "The formula of \(name) cannot be converted."
+      return
+    }
+    do {
+      try self.sheet.set(formula: text, syntax: target, column: pos.column, row: pos.row)
+      self.version += 1
+    } catch let error as RuntimeError {
+      self.actionError = self.cs.printableDescription(of: error)
+    } catch {
+      self.actionError = error.localizedDescription
+    }
+  }
+
   func clearConsole() {
     self.console = ""
   }

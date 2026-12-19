@@ -152,6 +152,27 @@ names that CS code can use. The REPL imports `(lispkit base)` and `(lispkit date
 with `--r7rs`, it imports `(scheme base)` instead. Line editing needs a terminal whose `TERM`
 is set, and is not available in Xcode's console.
 
+The REPL also formats and converts programs instead of running them. It prints the result
+and reports warnings and errors on stderr:
+
+```bash
+build/Build/Products/Debug/lispkit-cs --format program.lcs
+```
+
+```bash
+build/Build/Products/Debug/lispkit-cs --to-lispkit program.lcs > program.scm
+```
+
+```bash
+build/Build/Products/Debug/lispkit-cs --to-cs program.scm > program.lcs
+```
+
+`--format` prints a CS program in the standard layout, keeping its comments.
+`--to-lispkit` prints it in LispKit syntax, and `--to-cs` converts a program in LispKit
+syntax into CS. With `--references` or `--sheet`, the program may contain spreadsheet
+references. [Language.md](Documentation/Language.md#formatting-and-converting-code)
+describes what these conversions produce.
+
 ## Examples
 
 The directory [Examples](Examples) contains example programs written in LispKit CS:
@@ -174,7 +195,8 @@ of step 2 above.
 Editors for CS code, such as a formula bar or a script editor, use `CSSourceAnalysis` for
 syntax highlighting, error markers, bracket matching, indentation, incomplete input, go to
 definition and completion. Its ranges are available as UTF-16 offsets (`NSRange`), so they apply
-directly to TextKit text storage.
+directly to TextKit text storage. `CSContext.format(program:)` formats CS code, and
+`CSContext.convert(program:from:to:)` converts code between CS and LispKit syntax.
 
 On macOS, a Swift package or an Xcode project can instead add this repository as a
 package dependency and use the product `LispKitCS`. Since LispKit's package does not
@@ -201,7 +223,8 @@ LispKit CS:
   in the grid. Return stores the input (`CSGridSheet.set(input:column:row:)`); an input
   with a syntax error stays in the formula bar with its error.
 - The script editor (an inspector) adds an outline of the definitions and go to
-  definition (⌃⌘J), which select the definition and scroll to it. Run (⌘R) evaluates the script in the workbook's environment, so that formulas
+  definition (⌃⌘J), which select the definition and scroll to it. Format Script (⇧⌥F)
+  formats the script (`CSContext.format(program:)`); it can be undone. Run (⌘R) evaluates the script in the workbook's environment, so that formulas
   can call its functions, and recomputes all formulas; `display` output goes to the
   console below the script.
 - Cells can be selected as an area (Shift-click or Shift-arrow keys on macOS, "Extend
@@ -212,6 +235,9 @@ LispKit CS:
 - The context menus of the row and column headers, and of cells, insert and delete rows
   and columns. Formulas in all sheets follow the moved cells, and references to deleted
   cells become `#REF` (`CSGridSheet.insertRows`, `deleteRows`, …).
+- The context menu of a formula cell converts the formula into LispKit syntax (`=B10 * (1 +
+  B4)` becomes `#=(* B10 (+ 1 B4))`) or back into CS syntax
+  (`CSContext.convert(formula:from:to:)`); warnings go to the console.
 - Define Table… in the Cells menu makes the selected area a named table, whose first row
   holds the column names (`CSGridSheet.defineTable(named:area:)`); formulas read it as
   `self.Name`. Tables are tinted in the grid, and grow and shrink with inserted and

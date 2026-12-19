@@ -1141,6 +1141,42 @@ definition of a name such as `` `if` `` or `list` changes what that name means t
 environment; Scheme's `load("file.scm")` loads a Scheme file. Since both syntaxes share
 the environment, a program can combine files written in either.
 
+### Formatting and converting code
+
+The REPL tool (`lispkit-cs --format`, `--to-lispkit`, `--to-cs`), the sample app CS
+Sheets and the framework (`CSContext.format`, `CSContext.convert`) format CS code and
+convert it between CS and LispKit syntax.
+
+**Formatting** prints a CS program in a standard layout: two spaces per indentation level,
+lines of at most 92 characters, one statement per line and no semicolons at the ends of
+lines. It keeps what the author chose: comments, blank lines (several become one),
+parentheses, `@(…)`, and the spelling of literals and operators (`#x1F`, `≤`). A comment
+inside an expression moves to its own line before the statement or element that contains
+it. A program with syntax errors is not formatted.
+
+**CS to LispKit syntax** prints the Scheme code that the program translates to, made
+readable: names are not qualified, sums and string concatenations are flattened, `if`
+chains become `cond`, sequences of definitions become `let*`, `match` stays `match`, and
+the libraries of the names the translation uses are added to the imports, so the result
+runs on its own. Comments are kept: `// c` becomes `;; c` and `/* c */` becomes `#| c |#`.
+For loops, comprehensions, spreads and table literals have no readable Scheme form; they
+are converted to their full translation, which runs the same, with a warning.
+
+**LispKit syntax to CS** reads the code with LispKit's reader and writes the corresponding
+CS code: definitions, calls, operators (`(= a b)` becomes `a == b` and `(< a b)` becomes
+`a < b`, while `(equal? a b)` stays the call `equal?(a, b)`), `if`/`cond`/`when`, `let` forms, named `let` (a local function), `guard` (`try`/`catch`),
+`match`, records and datatypes. `(current-sheet)` becomes `self` and `(table-ref S 'T)`
+becomes `S.T`. A form that has no CS equivalent, such as a macro definition, is embedded
+with `@(…)` and reported with a warning. Comments are kept; a comment inside a form moves to
+the line before the statement.
+
+For formulas, both conversions are exact inverses:
+
+```
+=B10 * (1 + B4)                  #=(* B10 (+ 1 B4))
+=sum(A1:A3) / count(Data.B*)     #=(/ (sum A1:A3) (count Data.B*))
+```
+
 ### Using CS in an application
 
 Applications embed CS with the Swift framework `LispKitCS`: a `CSContext` parses,

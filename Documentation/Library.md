@@ -61,9 +61,10 @@ cs-less?(1, 'a)                               // ⇒ error: cannot compare 1 wit
 
 ## Concatenation and printing
 
-**`cs-append(a, b)`**
+**`cs-append(a, b, ...)`**
 
-Concatenates `a` and `b`; this is the operator `&`. Lists are appended to lists, vectors to
+Concatenates `a` and `b`; this is the operator `&`. With more arguments, it concatenates
+from left to right: `cs-append(a, b, c)` is `(a & b) & c`. Lists are appended to lists, vectors to
 vectors (the result is a new growable vector), bytevectors to bytevectors, and tables to
 tables. In all other cases, the result is the string concatenation of `cs-string(a)` and
 `cs-string(b)`.
@@ -72,6 +73,7 @@ tables. In all other cases, the result is the string concatenation of `cs-string
 cs-append([1], [2, 3])                        // ⇒ [1, 2, 3]
 cs-append(#u8[1], #u8[2])                     // ⇒ #u8[1, 2]
 cs-append("total: ", 12.5)                    // ⇒ "total: 12.5"
+cs-append("x = ", 1, ", y = ", 2)             // ⇒ "x = 1, y = 2"
 ```
 
 **`cs-string(x)`**

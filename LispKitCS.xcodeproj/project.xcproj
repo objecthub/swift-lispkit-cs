@@ -63,6 +63,42 @@
           ],
         }, {
           "kind": "group",
+          "path": "Format",
+          "children": [
+            {
+              "path": "CSLayout.swift",
+              "target-membership": [
+                "LispKitCS/compile-sources",
+                "LispKitCS iOS/compile-sources",
+              ],
+            }, {
+              "path": "CSSourcePrinter.swift",
+              "target-membership": [
+                "LispKitCS/compile-sources",
+                "LispKitCS iOS/compile-sources",
+              ],
+            }, {
+              "path": "CSFormatter.swift",
+              "target-membership": [
+                "LispKitCS/compile-sources",
+                "LispKitCS iOS/compile-sources",
+              ],
+            }, {
+              "path": "CSToLispKit.swift",
+              "target-membership": [
+                "LispKitCS/compile-sources",
+                "LispKitCS iOS/compile-sources",
+              ],
+            }, {
+              "path": "CSFromLispKit.swift",
+              "target-membership": [
+                "LispKitCS/compile-sources",
+                "LispKitCS iOS/compile-sources",
+              ],
+            },
+          ],
+        }, {
+          "kind": "group",
           "path": "Syntax",
           "children": [
             {
@@ -249,6 +285,12 @@
           ],
         }, {
           "path": "CSEditorTests.swift",
+          "target-membership": [
+            "LispKitCSTests/compile-sources",
+            "LispKitCSTests iOS/compile-sources",
+          ],
+        }, {
+          "path": "CSFormatterTests.swift",
           "target-membership": [
             "LispKitCSTests/compile-sources",
             "LispKitCSTests iOS/compile-sources",

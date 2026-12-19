@@ -280,6 +280,13 @@ struct CellCommands: View {
       self.model.fill(.right)
     }, "l")
     .disabled(area.columns.count < 2)
+    if let pos = self.pos, let formula = self.model.sheet.formula(column: pos.column, row: pos.row) {
+      Divider()
+      Button(formula.syntax == .cs ? "Convert to LispKit Syntax" : "Convert to CS Syntax",
+             systemImage: "arrow.left.arrow.right") {
+        self.model.convertFormula(pos)
+      }
+    }
     Divider()
     RowCommands(model: self.model, rows: area.rows)
     Divider()

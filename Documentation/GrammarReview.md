@@ -13,6 +13,19 @@ This document accompanies `Sources/LispKitCS/Grammar.bnf`. Revision 14 encloses 
 
 ## Decision log
 
+### Formatter and syntax conversion (milestone 7)
+
+| Item | Decision | Where |
+|---|---|---|
+| Layout | A Wadler-style layout engine (`CSLayout`); two spaces per level, 92 columns (`CSFormatOptions`). Groups that fit stay on one line; bodies of `:=` move to the next line when they do not fit | — |
+| What formatting keeps | Comments, single blank lines, parentheses, `@(…)`, the spelling of literals and operators. Semicolons at line ends are removed. Programs with syntax errors are not formatted | — |
+| Comments in expressions | A comment inside an expression moves to the line before its innermost statement or element; comments between statements and at the ends of lines stay where they are | — |
+| CS to LispKit | Readable Scheme from the translator: plain names, flattened `+ - * / cs-append`, `cond`, `when`, `let*`, `match`; imports for the libraries of the names used. For loops, comprehensions, spreads and table literals have no readable form and are converted to their full translation with a warning | D12 |
+| LispKit to CS | Read with LispKit's reader; forms and macros without CS form are embedded with `@( … )` and a warning. `(current-sheet)` becomes `self`, `(table-ref S 'T)` becomes `S.T` | D11, F12 |
+| Comparisons | `=`, `<`, `<=`, `>`, `>=` become `==`, `<`, …; `equal?` stays a call, since CS's `==` is `cs-equal?` | D5 |
+| `cs-append` | Variadic, a left fold, so that `a & b & c` converts to one call | D5 |
+| Tools | REPL flags `--format`, `--to-lispkit`, `--to-cs`; in CS Sheets, Format Script (⇧⌥F) and converting a formula cell between `=` and `#=` | F9 |
+
 ### Sheet changes (milestone 10)
 
 | Item | Decision | Where |
@@ -1275,6 +1288,12 @@ Milestone 4 of the roadmap (spreadsheet references and the host model, see the d
 - **Formula outcomes.** Each formula runs within a `guard` that turns any raised object into its result, so evaluations end normally even when they fail; `cs-begin-formula!` and `cs-end-formula!` of `(lispkit cs native)` keep the stack of formulas in progress, which `CSContext` resets after each evaluation.
 - **Records.** `cell-id` and `cell-range` are records of `(lispkit cs runtime)`, registered as CS records without mutable fields, so `id.row = 1` is an error. The printer writes them as references, with the sheet name if the sheet is not the current sheet.
 - **Names.** Cell and range names are parsed and formatted natively (`CSReferenceName`), with the same rules as the scanner; `name->cell-range` normalizes the corners like `cell-range`.
+
+Milestone 7 (formatting and syntax conversion) adds these points:
+
+- **Converted programs run unchanged.** The tests convert every example into LispKit syntax and run it, and convert that back into CS and run it again; all three print the same output. Names that the translation introduces, such as loop variables, get fresh names that neither the program nor the core environment uses (`loop` is a macro of `(lispkit iterate)`).
+- **Records and datatypes.** A CS record translates to three forms (`define-record-type`, the protocol-aware constructor and its registration) and a datatype to two; the conversion back to CS recognizes these groups and writes one `record` or `datatype` definition.
+- **List patterns with a rest.** `(list p ... . rest)` matches any tail, like `::`, while CS's `[p, rest...]` only matches a list; the conversion to CS therefore writes `p :: rest`.
 
 ## Open questions
 
