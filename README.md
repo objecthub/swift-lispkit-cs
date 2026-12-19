@@ -172,8 +172,8 @@ the app compiles against LispKit itself, its Swift include paths also need the m
 of step 2 above.
 
 Editors for CS code, such as a formula bar or a script editor, use `CSSourceAnalysis` for
-syntax highlighting, error markers, bracket matching, indentation and to detect
-incomplete input. Its ranges are available as UTF-16 offsets (`NSRange`), so they apply
+syntax highlighting, error markers, bracket matching, indentation, incomplete input, go to
+definition and completion. Its ranges are available as UTF-16 offsets (`NSRange`), so they apply
 directly to TextKit text storage.
 
 On macOS, a Swift package or an Xcode project can instead add this repository as a

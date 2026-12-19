@@ -94,7 +94,17 @@ returns the highlighted ranges of a program or formula, each with a
 ``CSSourceAnalysis/SyntaxClass`` that the editor maps to a color, comments and the code
 inside `'(…)`, `@(…)` and formulas in LispKit syntax included; the errors and warnings
 with the ranges to underline; the pairs of matching brackets; the indentation level of a
-line; and whether the text is complete. All ranges are ``CSRange`` values, which give
+line; and whether the text is complete. For CS syntax, it also resolves the names of the
+text by the scope rules of CS: definitions, parameters and constructors get their own
+syntax classes, ``CSSourceAnalysis/definition(atUTF16Offset:)`` finds the definition of
+the name at the cursor, ``CSSourceAnalysis/occurrences(atUTF16Offset:)`` its uses, and
+``CSSourceAnalysis/topLevelBindings`` lists the top-level definitions with their
+signatures, e.g. for an outline. ``CSSourceAnalysis/completions(atUTF16Offset:in:)``
+returns the names that can be typed at the cursor: the names of the text that are visible
+there, the names of the environment with their documentation, and the keywords; after
+`import` the available libraries, and after the name of a sheet and `.` its tables
+(``CSSheet/tableNames``). Unfinished code at the end of the text keeps its scopes, so
+completion works while typing. All ranges are ``CSRange`` values, which give
 lines and columns as well as UTF-16 offsets for `NSRange`, TextKit and web editors
 (``CSSourceMap`` converts between them). An analysis covers the whole text; analyzing a
 program of a thousand lines takes about ten milliseconds, so an editor analyzes the text again
@@ -107,6 +117,7 @@ for highlight in analysis.highlights {
                        range: highlight.range.nsRange)
 }
 let partner = analysis.matchingBracket(atUTF16Offset: cursor)
+let completions = analysis.completions(atUTF16Offset: cursor)  // replace completions.range
 ```
 
 Names introduced by the translation are qualified with the CS core environment

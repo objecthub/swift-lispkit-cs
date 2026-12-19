@@ -6,18 +6,29 @@
 //
 
 import Foundation
+import LispKit
 import Testing
 @testable import LispKitCS
 
 /// Analyzes the program `text`.
-private func analyze(_ text: String, options: CSOptions = .program) -> CSSourceAnalysis {
-  return CSSourceAnalysis(program: text, options: options, in: translationContext)
+private func analyze(_ text: String,
+                     options: CSOptions = .program,
+                     in cs: CSContext = translationContext) -> CSSourceAnalysis {
+  return CSSourceAnalysis(program: text, options: options, in: cs)
 }
 
 /// Analyzes the formula `text`.
 private func analyze(formula text: String,
-                     options: CSOptions = .formula) -> CSSourceAnalysis {
-  return CSSourceAnalysis(formula: text, options: options, in: translationContext)
+                     options: CSOptions = .formula,
+                     in cs: CSContext = translationContext) -> CSSourceAnalysis {
+  return CSSourceAnalysis(formula: text, options: options, in: cs)
+}
+
+/// A CS context of its own and an environment with the default libraries; tests that
+/// evaluate code cannot share a context, since they run in parallel
+private func makeEnvironment() throws -> (CSContext, Env) {
+  let cs = try CSContext.shared(in: makeTestContext().0)
+  return (cs, try cs.makeEnvironment())
 }
 
 /// The highlighted ranges of `analysis` as `text:class` strings
@@ -84,12 +95,12 @@ private func text(_ analysis: CSSourceAnalysis, _ range: CSRange?) -> String? {
       """)
     #expect(analysis.diagnostics.isEmpty)
     #expect(highlights(analysis) == [
-      "// Greeting:comment", "greet:identifier", "(:punctuation", "name:identifier",
-      ",:punctuation", "n:identifier", "=:operator", "1:number", "):punctuation",
-      ":=:operator", "/* body */:comment", "{:punctuation", "for:keyword", "i:identifier",
-      "from:contextualKeyword", "1:number", "to:contextualKeyword", "n:identifier",
+      "// Greeting:comment", "greet:definition", "(:punctuation", "name:parameter",
+      ",:punctuation", "n:parameter", "=:operator", "1:number", "):punctuation",
+      ":=:operator", "/* body */:comment", "{:punctuation", "for:keyword", "i:definition",
+      "from:contextualKeyword", "1:number", "to:contextualKeyword", "n:parameter",
       "do:keyword", "{:punctuation", "display:identifier", "(:punctuation", "\"Hi \":string",
-      "&:operator", "name:identifier", ",:punctuation", "#\\a:character", ",:punctuation",
+      "&:operator", "name:parameter", ",:punctuation", "#\\a:character", ",:punctuation",
       "true:boolean", "):punctuation", "}:punctuation", "}:punctuation"
     ])
   }
@@ -101,7 +112,7 @@ private func text(_ analysis: CSSourceAnalysis, _ range: CSRange?) -> String? {
       record Point(mutable x, y)
       """)
     let hs = highlights(analysis)
-    #expect(hs.contains("from:identifier"))
+    #expect(hs.contains("from:definition"))
     #expect(hs.contains("as:contextualKeyword"))
     #expect(hs.contains("mutable:contextualKeyword"))
     #expect(hs.contains("record:keyword"))
@@ -110,7 +121,7 @@ private func text(_ analysis: CSSourceAnalysis, _ range: CSRange?) -> String? {
   @Test func highlightsQuotedData() {
     let analysis = analyze("x := ['red, '[a, [b, 1]], c]")
     #expect(highlights(analysis) == [
-      "x:identifier", ":=:operator", "[:punctuation", "':symbol", "red:symbol",
+      "x:definition", ":=:operator", "[:punctuation", "':symbol", "red:symbol",
       ",:punctuation", "':symbol", "[:punctuation", "a:symbol", ",:punctuation",
       "[:punctuation", "b:symbol", ",:punctuation", "1:number", "]:punctuation",
       "]:punctuation", ",:punctuation", "c:identifier", "]:punctuation"
@@ -120,7 +131,7 @@ private func text(_ analysis: CSSourceAnalysis, _ range: CSRange?) -> String? {
   @Test func highlightsSchemeIslands() {
     let analysis = analyze("x := @(let ((y 2)) (* y \"s\")) + '(a #t 1)")
     #expect(highlights(analysis) == [
-      "x:identifier", ":=:operator", "@:punctuation", "(:punctuation", "let:keyword",
+      "x:definition", ":=:operator", "@:punctuation", "(:punctuation", "let:keyword",
       "(:punctuation", "(:punctuation", "y:identifier", "2:number", "):punctuation",
       "):punctuation", "(:punctuation", "*:identifier", "y:identifier", "\"s\":string",
       "):punctuation", "):punctuation", "+:operator", "':symbol", "(:punctuation",
@@ -190,7 +201,7 @@ private func text(_ analysis: CSSourceAnalysis, _ range: CSRange?) -> String? {
 
   @Test func syntaxClassAtOffset() {
     let analysis = analyze("x := 42 // c")
-    #expect(analysis.syntaxClass(atUTF16Offset: 0) == .identifier)
+    #expect(analysis.syntaxClass(atUTF16Offset: 0) == .definition)
     #expect(analysis.syntaxClass(atUTF16Offset: 1) == nil)
     #expect(analysis.syntaxClass(atUTF16Offset: 6) == .number)
     #expect(analysis.syntaxClass(atUTF16Offset: 10) == .comment)
@@ -271,5 +282,264 @@ private func text(_ analysis: CSSourceAnalysis, _ range: CSRange?) -> String? {
     let analysis = analyze("f(x) := {\n  g(x,\n")
     #expect(analysis.indentationLevel(ofLine: 2) == 1)
     #expect(analysis.indentationLevel(ofLine: 3) == 2)
+  }
+
+  // MARK: - Names
+
+  /// The UTF-16 offset of the `n`th occurrence of `pattern` in the text of `analysis`, plus
+  /// `delta`
+  private func offset(_ analysis: CSSourceAnalysis,
+                      _ pattern: String,
+                      _ n: Int = 1,
+                      _ delta: Int = 0) -> Int {
+    var range = analysis.source.text.startIndex..<analysis.source.text.endIndex
+    var found = analysis.source.text.startIndex
+    for _ in 0..<n {
+      guard let match = analysis.source.text.range(of: pattern, range: range) else {
+        Issue.record("`\(pattern)` not found")
+        return 0
+      }
+      found = match.lowerBound
+      range = analysis.source.text.index(after: found)..<analysis.source.text.endIndex
+    }
+    return analysis.source.text.utf16.distance(from: analysis.source.text.startIndex,
+                                               to: found) + delta
+  }
+
+  private func names(_ bindings: [CSSourceAnalysis.Binding]) -> [String] {
+    return bindings.map { $0.name }
+  }
+
+  private static let sample = """
+    greet(name, n = 1 + 2) := {
+      total := n * 2
+      for i from 1 to total do display(name & i)
+    }
+    record Point(x, y)
+    datatype Tree { case Leaf(); case Node(l, v, r) where l != r }
+    size(t) := match t { case Leaf(): 0; case Node(l, _, r) as whole: size(l) + 1 + size(r) }
+    sq := (z) => z * z
+    """
+
+  @Test func collectsBindings() {
+    let analysis = analyze(CSEditorTests.sample)
+    #expect(analysis.diagnostics.isEmpty)
+    #expect(analysis.topLevelBindings.map { "\($0.signature ?? $0.name):\($0.kind)" } == [
+      "greet(name, n = 1 + 2):function", "Point(x, y):constructor", "<Point>:type",
+      "Point?(x):function", "<Tree>:type", "Tree?(x):function", "Leaf():constructor",
+      "Node(l, v, r):constructor", "size(t):function", "sq(z):function"
+    ])
+    #expect(analysis.bindings.filter { !$0.isTopLevel }.map { "\($0.name):\($0.kind)" } == [
+      "name:parameter", "n:parameter", "total:variable", "i:variable", "l:parameter",
+      "v:parameter", "r:parameter", "t:parameter", "l:variable", "r:variable",
+      "whole:variable", "z:parameter"
+    ])
+    #expect(text(analysis, analysis.topLevelBindings[0].range) == "greet")
+  }
+
+  @Test func highlightsNames() {
+    let analysis = analyze(CSEditorTests.sample)
+    let classes: Set<CSSourceAnalysis.SyntaxClass> = [.definition, .parameter, .constructor]
+    #expect(analysis.highlights.filter { classes.contains($0.syntaxClass) }.map {
+      "\(text(analysis, $0.range)!):\($0.syntaxClass.rawValue)"
+    } == [
+      "greet:definition", "name:parameter", "n:parameter", "total:definition", "n:parameter",
+      "i:definition", "name:parameter", "Point:definition", "Tree:definition",
+      "Leaf:definition", "Node:definition", "l:parameter", "v:parameter", "r:parameter",
+      "l:parameter", "r:parameter", "size:definition", "t:parameter", "t:parameter",
+      "Leaf:constructor", "Node:constructor", "l:definition", "r:definition",
+      "whole:definition", "sq:definition", "z:parameter", "z:parameter", "z:parameter"
+    ])
+  }
+
+  @Test func findsDefinitions() {
+    let analysis = analyze("""
+      x := 1
+      f(x) := x + 1
+      g() := x * f(x)
+      h := [x for x in [1, 2]]
+      """)
+    // The parameter `x` shadows the global `x`
+    #expect(analysis.definition(atUTF16Offset: offset(analysis, "x + 1"))?.start ==
+            CSPosition(line: 2, column: 3))
+    #expect(analysis.definition(atUTF16Offset: offset(analysis, "x * f"))?.start ==
+            CSPosition(line: 1, column: 1))
+    // At the end of a name
+    #expect(analysis.definition(atUTF16Offset: offset(analysis, "f(x)\nh", 1, 1))?.start ==
+            CSPosition(line: 2, column: 1))
+    #expect(analysis.binding(atUTF16Offset: offset(analysis, "x for"))?.kind == .variable)
+    #expect(analysis.definition(atUTF16Offset: offset(analysis, "x for"))?.start ==
+            CSPosition(line: 4, column: 13))
+    #expect(analysis.definition(atUTF16Offset: offset(analysis, "[1, 2]")) == nil)
+    let global = analysis.occurrences(atUTF16Offset: 0).map { $0.start }
+    #expect(global == [CSPosition(line: 1, column: 1), CSPosition(line: 3, column: 8),
+                       CSPosition(line: 3, column: 14)])
+    let param = analysis.occurrences(atUTF16Offset: offset(analysis, "x) :=")).map { $0.start }
+    #expect(param == [CSPosition(line: 2, column: 3), CSPosition(line: 2, column: 9)])
+  }
+
+  @Test func occurrencesOfLibraryNames() {
+    let analysis = analyze("display(1)\nf(display) := display(2)\ndisplay('display)")
+    let occurrences = analysis.occurrences(atUTF16Offset: 0).map { $0.start }
+    #expect(occurrences == [CSPosition(line: 1, column: 1), CSPosition(line: 3, column: 1)])
+  }
+
+  @Test func scopesOfBodies() {
+    let analysis = analyze("""
+      f(p) := {
+        a := 1
+        print(a)
+        b := a
+        b
+      }
+      after := 2
+      """)
+    // `b` is defined after an expression: it is visible from its definition on
+    #expect(names(analysis.visibleBindings(atUTF16Offset: offset(analysis, "print"))) ==
+            ["a", "p", "f", "after"])
+    #expect(names(analysis.visibleBindings(atUTF16Offset: offset(analysis, "b\n}"))) ==
+            ["b", "a", "p", "f", "after"])
+    #expect(names(analysis.visibleBindings(atUTF16Offset: offset(analysis, "}"))) ==
+            ["b", "a", "p", "f", "after"])
+    #expect(names(analysis.visibleBindings(atUTF16Offset: offset(analysis, "}", 1, 1))) ==
+            ["f", "after"])
+  }
+
+  @Test func scopesOfLoopsAndMatches() {
+    let analysis = analyze("""
+      xs := [y * 2 for y in [1, 2] if y > 0]
+      m := match xs { case [a, b]: a + b; case _: 0 }
+      w := try 1 / 0 catch e => e
+      """)
+    #expect(names(analysis.visibleBindings(atUTF16Offset: offset(analysis, "y * 2"))) ==
+            ["y", "xs", "m", "w"])
+    #expect(names(analysis.visibleBindings(atUTF16Offset: offset(analysis, "a + b"))) ==
+            ["a", "b", "xs", "m", "w"])
+    #expect(names(analysis.visibleBindings(atUTF16Offset: offset(analysis, "0 }"))) ==
+            ["xs", "m", "w"])
+    #expect(names(analysis.visibleBindings(atUTF16Offset: offset(analysis, "e => e", 1, 5))) ==
+            ["e", "xs", "m", "w"])
+  }
+
+  @Test func scopesOfIncompleteCode() {
+    let analysis = analyze("f(x) := {\n  y := x\n  ")
+    #expect(names(analysis.visibleBindings(atUTF16Offset: analysis.source.utf16Length)) ==
+            ["y", "x", "f"])
+    let formula = analyze(formula: "let a := 1 in a + ")
+    #expect(names(formula.visibleBindings(atUTF16Offset: formula.source.utf16Length)) ==
+            ["a"])
+  }
+
+  // MARK: - Completion
+
+  private func completions(_ analysis: CSSourceAnalysis,
+                           at offset: Int,
+                           in env: Env? = nil) -> [String] {
+    return analysis.completions(atUTF16Offset: offset, in: env).items.map { $0.insertText }
+  }
+
+  @Test func completesNames() throws {
+    let (cs, env) = try makeEnvironment()
+    let analysis = analyze("""
+      total := 1
+      f(tally, t = 2) := {
+        tea := ta
+      }
+      """, in: cs)
+    let c = analysis.completions(atUTF16Offset: offset(analysis, "ta\n", 1, 2), in: env)
+    #expect(c.prefix == "ta")
+    #expect(text(analysis, c.range) == "ta")
+    // Locals first; the name being defined is left out
+    #expect(c.items.first.map { "\($0.insertText):\($0.kind)" } == "tally:parameter")
+    #expect(!c.items.contains { $0.name == "tea" })
+    #expect(c.items.contains { $0.name == "table-ref" && $0.kind == .function })
+    #expect(c.items.allSatisfy { $0.name.lowercased().hasPrefix("ta") })
+    // Everything after `:=`, with keywords
+    let all = completions(analysis, at: offset(analysis, "ta\n"), in: env)
+    #expect(Array(all.prefix(5)) == ["tea", "tally", "t", "total", "f"])
+    #expect(all.contains("cs-append"))
+    #expect(all.contains("if"))
+    #expect(!all.contains("`if`"))
+    #expect(Set(all).count == all.count)
+    // Signatures
+    let fc = analysis.completions(atUTF16Offset: offset(analysis, "ta\n"), in: env)
+    #expect(fc.items.first { $0.name == "f" }?.detail == "f(tally, t = 2)")
+  }
+
+  @Test func completesEnvironmentNames() throws {
+    let (cs, env) = try makeEnvironment()
+    let analysis = analyze("x := list-t", in: cs)
+    let items = analysis.completions(atUTF16Offset: 11, in: env).items
+    #expect(items.map { $0.name }.contains("list-tail"))
+    #expect(items.allSatisfy { $0.name.hasPrefix("list-t") })
+    #expect(items.first { $0.name == "list-tail" }?.kind == .function)
+    // Names that are no words are completed with backquotes
+    let ops = analyze("y := `+", in: cs)
+    let plus = ops.completions(atUTF16Offset: 7, in: env)
+    #expect(plus.prefix == "`+")
+    #expect(plus.items.map { $0.insertText }.contains("`+`"))
+    let syntax = analyze("z := def", in: cs)
+    #expect(syntax.completions(atUTF16Offset: 8, in: env).items
+              .first { $0.name == "define" }?.kind == .syntax)
+  }
+
+  @Test func completesNothingInLiterals() {
+    for text in ["s := \"ab", "// ab", "/* ab */", "x := 12", "q := 'ab", "q := '[a, b"] {
+      let analysis = analyze(text)
+      let offset = text == "/* ab */" ? 5 : analysis.source.utf16Length
+      #expect(analysis.completions(atUTF16Offset: offset).items.isEmpty, "\(text)")
+    }
+  }
+
+  @Test func completesNoMembers() throws {
+    let (cs, env) = try makeEnvironment()
+    let member = analyze("p := q.x", in: cs)
+    #expect(member.completions(atUTF16Offset: 8, in: env).items.isEmpty)
+  }
+
+  @Test func completesLibraries() {
+    let analysis = analyze("import lispkit.da")
+    let c = analysis.completions(atUTF16Offset: 17)
+    #expect(c.prefix == "lispkit.da")
+    #expect(c.items.map { $0.name }.contains("lispkit.datatype"))
+    #expect(c.items.allSatisfy { $0.kind == .library })
+    let sets = analyze("import (srfi.1 only fold), (lispkit.gv")
+    #expect(completions(sets, at: sets.source.utf16Length) == ["lispkit.gvector"])
+    let names = analyze("import (srfi.1 only fo")
+    #expect(!completions(names, at: names.source.utf16Length).contains("srfi.1"))
+    let second = analyze("import lispkit.json,\n  srfi.")
+    #expect(completions(second, at: second.source.utf16Length).contains("srfi.1"))
+  }
+
+  private final class TestSheet: CSSheet {
+    override var name: String {
+      return "Data"
+    }
+    override var tableNames: [String] {
+      return ["Sales", "Stock"]
+    }
+  }
+
+  @Test func completesTables() throws {
+    let (cs, env) = try makeEnvironment()
+    try cs.bind(sheet: TestSheet(), in: env)
+    let analysis = analyze(formula: "sum(Data.Sa", in: cs)
+    #expect(completions(analysis, at: 11, in: env) == ["Sales"])
+    #expect(completions(analysis, at: 9, in: env) == ["Sales", "Stock"])
+    let sheets = analyze(formula: "Dat", in: cs)
+    #expect(sheets.completions(atUTF16Offset: 3, in: env).items
+              .first { $0.name == "Data" }?.kind == .sheet)
+    let lispkit = analyze(formula: "(sum Data.St", options: .lispkitFormula, in: cs)
+    #expect(completions(lispkit, at: 12, in: env) == ["Data.Stock"])
+  }
+
+  @Test func completesLispKitSyntax() throws {
+    let (cs, env) = try makeEnvironment()
+    let analysis = analyze(formula: "(+ (list-t", options: .lispkitFormula, in: cs)
+    let c = analysis.completions(atUTF16Offset: 10, in: env)
+    #expect(c.prefix == "list-t")
+    #expect(c.items.map { $0.insertText }.contains("list-tail"))
+    let string = analyze(formula: "(f \"list-t", options: .lispkitFormula, in: cs)
+    #expect(string.completions(atUTF16Offset: 10, in: env).items.isEmpty)
   }
 }

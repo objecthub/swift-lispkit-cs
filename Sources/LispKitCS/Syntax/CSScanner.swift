@@ -187,6 +187,21 @@ public final class CSScanner {
 
   private static let wordGraphicChars: Set<Unicode.Scalar> = ["$", "%", "*", "<"]
 
+  /// Returns true if `name` can be written as a word, i.e. without backquotes.
+  static func isPlainWord(_ name: String) -> Bool {
+    let chars = Array(name.unicodeScalars)
+    var i = 0
+    while i < chars.count && CSScanner.wordGraphicChars.contains(chars[i]) {
+      i += 1
+    }
+    guard i < chars.count && CSScanner.isAlphabetic(chars[i]) else {
+      return false
+    }
+    return chars[(i + 1)...].allSatisfy { CSScanner.isWordSubsequent($0) } &&
+           !name.contains("//") && !name.contains("/*") &&
+           !CSScanner.keywords.contains(name)
+  }
+
   /// Returns true if `ch` can continue a word (`word-subsequent`).
   static func isWordSubsequent(_ ch: Unicode.Scalar?) -> Bool {
     guard let ch = ch else {

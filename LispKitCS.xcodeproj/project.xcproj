@@ -48,6 +48,12 @@
                 "LispKitCS iOS/compile-sources",
               ],
             }, {
+              "path": "CSScopeAnalysis.swift",
+              "target-membership": [
+                "LispKitCS/compile-sources",
+                "LispKitCS iOS/compile-sources",
+              ],
+            }, {
               "path": "CSSourceAnalysis.swift",
               "target-membership": [
                 "LispKitCS/compile-sources",

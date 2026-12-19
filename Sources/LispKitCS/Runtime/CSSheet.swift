@@ -64,6 +64,12 @@ open class CSSheet: NativeObject {
     return nil
   }
 
+  /// The names of the named tables of this sheet; editors offer them as completions after
+  /// the name of the sheet, e.g. `Data.`
+  open var tableNames: [String] {
+    return []
+  }
+
   /// Called after CS has computed a formula of this sheet: for a pending cell returned by
   /// `cell(column:row:)`, and for `CSContext.evaluate(_:sheet:column:row:)` with a cell.
   /// The host typically stores the value (or the error) and the dependencies of the cell.

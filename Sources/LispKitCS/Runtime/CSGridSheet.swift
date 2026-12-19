@@ -206,6 +206,10 @@ public final class CSGridSheet: CSSheet {
     return self.tables[name]
   }
 
+  public override var tableNames: [String] {
+    return self.tables.keys.sorted()
+  }
+
   public override func computed(_ result: CSFormulaResult, column: Int, row: Int) {
     let pos = Position(column: column, row: row)
     if case .some(.formula(let formula, _)) = self.cells[pos] {
