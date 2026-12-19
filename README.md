@@ -171,6 +171,11 @@ Scheme libraries and assets, so a LispKit context finds them without further set
 the app compiles against LispKit itself, its Swift include paths also need the modules
 of step 2 above.
 
+Editors for CS code, such as a formula bar or a script editor, use `CSSourceAnalysis` for
+syntax highlighting, error markers, bracket matching, indentation and to detect
+incomplete input. Its ranges are available as UTF-16 offsets (`NSRange`), so they apply
+directly to TextKit text storage.
+
 On macOS, a Swift package or an Xcode project can instead add this repository as a
 package dependency and use the product `LispKitCS`. Since LispKit's package does not
 bundle LispKit's resources, the app has to provide them, e.g. by copying

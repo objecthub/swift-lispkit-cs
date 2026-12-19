@@ -134,6 +134,17 @@ public struct CSReference: Equatable, Hashable, CustomStringConvertible {
 }
 
 ///
+/// A comment of LispKit CS source code: a line comment `// ...` without the line break that
+/// ends it, or a block comment `/* ... */`, which may be unterminated.
+///
+public struct CSComment: Equatable, Hashable {
+  /// Start and end position (the end is exclusive)
+  public var pos: CSPosition
+  public var end: CSPosition
+  public var isBlock: Bool
+}
+
+///
 /// A token of LispKit CS source code.
 ///
 public struct CSToken: CustomStringConvertible {

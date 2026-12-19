@@ -52,6 +52,9 @@ public final class CSScanner {
   /// The tokens scanned so far
   public private(set) var tokens: [CSToken] = []
 
+  /// The comments scanned so far, in order
+  public private(set) var comments: [CSComment] = []
+
   public init(source: String,
               symbols: SymbolTable,
               referencesEnabled: Bool = false,
@@ -65,6 +68,7 @@ public final class CSScanner {
   /// Scans the whole input and returns the tokens; the last token is always `eof`.
   public func scan() -> [CSToken] {
     self.tokens = []
+    self.comments = []
     var atStart = true
     while true {
       let (space, newline) = self.skipSpace()
@@ -141,7 +145,7 @@ public final class CSScanner {
 
   // MARK: - Character classes
 
-  private static func isWhitespace(_ ch: Unicode.Scalar) -> Bool {
+  static func isWhitespace(_ ch: Unicode.Scalar) -> Bool {
     return ch.properties.isWhitespace
   }
 
@@ -244,9 +248,11 @@ public final class CSScanner {
         self.advance()
       } else if ch == "/" && self.peek(1) == "/" {
         space = true
+        let start = self.position
         while let c = self.peek(), c != "\n", c != "\r" {
           self.advance()
         }
+        self.comments.append(CSComment(pos: start, end: self.position, isBlock: false))
       } else if ch == "/" && self.peek(1) == "*" {
         space = true
         let start = self.position
@@ -271,6 +277,7 @@ public final class CSScanner {
             self.advance()
           }
         }
+        self.comments.append(CSComment(pos: start, end: self.position, isBlock: true))
       } else {
         break
       }

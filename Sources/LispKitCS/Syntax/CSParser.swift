@@ -27,7 +27,11 @@ public final class CSParser {
     var unfinished: Int = 0
   }
 
-  private var tokens: [CSToken]
+  /// The tokens of the source code; the last token is always `eof`
+  public private(set) var tokens: [CSToken]
+  /// The indices of the identifier tokens that the parser used as contextual keywords,
+  /// e.g. `from` in a for loop or `as` in a pattern
+  public private(set) var contextualKeywords: Set<Int> = []
   private var index: Int = 0
   private var frames: [Frame] = []
   private let symbols: SymbolTable
@@ -85,6 +89,17 @@ public final class CSParser {
 
   private func peek(_ n: Int = 1) -> CSToken {
     return self.tokens[min(self.index + n, self.tokens.count - 1)]
+  }
+
+  /// The comments of the source code, in order
+  public var comments: [CSComment] {
+    return self.scanner.comments
+  }
+
+  /// Consumes the current token, an identifier used as a contextual keyword.
+  @discardableResult private func advanceContextual() -> CSToken {
+    self.contextualKeywords.insert(self.index)
+    return self.advance()
   }
 
   @discardableResult private func advance() -> CSToken {
@@ -460,7 +475,7 @@ public final class CSParser {
         guard CSParser.importModifiers.contains(modifier.text) else {
           throw self.fail("`\(modifier.text)` is not an import modifier")
         }
-        self.advance()
+        self.advanceContextual()
         switch modifier.text {
           case "only", "except":
             let names = try self.parseImportNames()
@@ -475,7 +490,7 @@ public final class CSParser {
               guard self.current.isIdent("as") else {
                 throw self.expected("`as`")
               }
-              self.advance()
+              self.advanceContextual()
               let to = try self.expectIdent()
               renamings.append((from.name, to.name))
             } while try self.importComma()
@@ -539,7 +554,7 @@ public final class CSParser {
     while !self.current.isPunct(")") {
       var mutable = false
       if self.current.isIdent("mutable") && self.peek().kind == .ident {
-        self.advance()
+        self.advanceContextual()
         mutable = true
       }
       let field = try self.expectIdent("a field name")
@@ -584,7 +599,7 @@ public final class CSParser {
       }
       var invariant: CSExpr? = nil
       if self.current.isIdent("where") {
-        self.advance()
+        self.advanceContextual()
         invariant = try self.parseDisjunction()
       }
       if !variantNames.insert(vname.name).inserted {
@@ -604,7 +619,7 @@ public final class CSParser {
   }
 
   private func parsePatternDefinition() throws -> CSDefinition {
-    let pos = self.advance().pos
+    let pos = self.advanceContextual().pos
     let name = try self.expectIdent()
     try self.expectPunct("(")
     self.open(false)
@@ -831,7 +846,7 @@ public final class CSParser {
       self.advance()
       header.test = (true, try self.parseDisjunction())
     } else if self.current.isIdent("until") {
-      self.advance()
+      self.advanceContextual()
       header.test = (false, try self.parseDisjunction())
     }
     if self.current.isKeyword("if") {
@@ -859,18 +874,18 @@ public final class CSParser {
       try self.expectIn()
       return .collection(.single(name), try self.parseDisjunction(), pos)
     } else if token.isIdent("from") {
-      self.advance()
+      self.advanceContextual()
       let start = try self.parseDisjunction()
       var kind: CSForBound? = nil
       var bound: CSExpr? = nil
       if self.current.kind == .ident, let k = CSForBound(rawValue: self.current.text) {
-        self.advance()
+        self.advanceContextual()
         kind = k
         bound = try self.parseDisjunction()
       }
       var step: CSExpr? = nil
       if self.current.isIdent("by") {
-        self.advance()
+        self.advanceContextual()
         step = try self.parseDisjunction()
       }
       return .numeric(name, start, kind, bound, step, pos)
@@ -1717,7 +1732,7 @@ public final class CSParser {
   private func parsePattern() throws -> CSPattern {
     let pattern = try self.parseConsPattern()
     if self.current.isIdent("as") {
-      let pos = self.advance().pos
+      let pos = self.advanceContextual().pos
       return .binding(pattern, try self.expectIdent(), pos)
     }
     return pattern

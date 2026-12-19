@@ -89,6 +89,26 @@ the context is bootstrapped and its CS context is created does not matter.
 lines until the input is complete, evaluates it and returns the result written by
 ``CSPrinter``, which writes values in CS syntax (`[1, 2]`, `[a: 1]`, `Point(3, 4)`).
 
+Editors analyze CS code with ``CSSourceAnalysis``, which needs no UI framework: it
+returns the highlighted ranges of a program or formula, each with a
+``CSSourceAnalysis/SyntaxClass`` that the editor maps to a color, comments and the code
+inside `'(…)`, `@(…)` and formulas in LispKit syntax included; the errors and warnings
+with the ranges to underline; the pairs of matching brackets; the indentation level of a
+line; and whether the text is complete. All ranges are ``CSRange`` values, which give
+lines and columns as well as UTF-16 offsets for `NSRange`, TextKit and web editors
+(``CSSourceMap`` converts between them). An analysis covers the whole text; analyzing a
+program of a thousand lines takes about ten milliseconds, so an editor analyzes the text again
+after a short pause in typing:
+
+```swift
+let analysis = CSSourceAnalysis(formula: "sum(B2:B9) * Data.A1", in: cs)
+for highlight in analysis.highlights {
+  storage.addAttribute(.foregroundColor, value: color(highlight.syntaxClass),
+                       range: highlight.range.nsRange)
+}
+let partner = analysis.matchingBracket(atUTF16Offset: cursor)
+```
+
 Names introduced by the translation are qualified with the CS core environment
 (``CSCoreEnvironment``), so user definitions such as `list := 5` never change the meaning
 of CS syntax. The runtime support lives in the Scheme library `(lispkit cs runtime)`, which
@@ -126,6 +146,13 @@ references enabled as in that code (``CSContext/currentOptions``).
 - ``CSRepl``
 - ``CSReplResult``
 - ``CSNativeLibrary``
+
+### Editor support
+
+- ``CSSourceAnalysis``
+- ``CSSourceMap``
+- ``CSRange``
+- ``CSComment``
 
 ### Parsing
 

@@ -39,6 +39,24 @@
           ],
         }, {
           "kind": "group",
+          "path": "Editor",
+          "children": [
+            {
+              "path": "CSSourceMap.swift",
+              "target-membership": [
+                "LispKitCS/compile-sources",
+                "LispKitCS iOS/compile-sources",
+              ],
+            }, {
+              "path": "CSSourceAnalysis.swift",
+              "target-membership": [
+                "LispKitCS/compile-sources",
+                "LispKitCS iOS/compile-sources",
+              ],
+            },
+          ],
+        }, {
+          "kind": "group",
           "path": "Syntax",
           "children": [
             {
@@ -219,6 +237,12 @@
           ],
         }, {
           "path": "CSDocumentationTests.swift",
+          "target-membership": [
+            "LispKitCSTests/compile-sources",
+            "LispKitCSTests iOS/compile-sources",
+          ],
+        }, {
+          "path": "CSEditorTests.swift",
           "target-membership": [
             "LispKitCSTests/compile-sources",
             "LispKitCSTests iOS/compile-sources",
