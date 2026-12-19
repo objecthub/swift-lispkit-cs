@@ -5,6 +5,7 @@
 //  Created by Matthias Zenger on 18/12/2026.
 //
 
+import Foundation
 import Testing
 import LispKit
 @testable import LispKitCS

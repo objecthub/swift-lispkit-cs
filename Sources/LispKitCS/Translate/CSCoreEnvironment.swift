@@ -33,7 +33,10 @@ public final class CSCoreEnvironment {
   public unowned let context: Context
   public let environment: Environment
   public let env: Env
+  /// Core-qualified symbols by name. Translations may run concurrently, e.g. formulas that
+  /// are compiled on different threads, so the cache is guarded by `cacheLock`.
   private var cache: [String: Symbol] = [:]
+  private let cacheLock = NSLock()
 
   /// Creates the core environment; registers the `(lispkit cs)` prelude first if it is not
   /// yet known to the library manager.
@@ -56,12 +59,14 @@ public final class CSCoreEnvironment {
 
   /// Returns the core-qualified symbol for `name`.
   public func symbol(_ name: String) -> Symbol {
-    if let sym = self.cache[name] {
+    return self.cacheLock.withLock {
+      if let sym = self.cache[name] {
+        return sym
+      }
+      let sym = Symbol(self.context.symbols.intern(name), self.env)
+      self.cache[name] = sym
       return sym
     }
-    let sym = Symbol(self.context.symbols.intern(name), self.env)
-    self.cache[name] = sym
-    return sym
   }
 
   /// Returns the core-qualified symbol for `name` as an expression.

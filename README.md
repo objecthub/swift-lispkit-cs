@@ -14,18 +14,23 @@ LispKitCS can be built with Xcode or with the Swift Package Manager.
 
 ### Xcode
 
-The framework `LispKitCS` is built with Xcode (`LispKitCS.xcodeproj`) and currently
-supports macOS. LispKit is integrated with [Carthage](https://github.com/Carthage/Carthage).
+`LispKitCS.xcodeproj` builds the framework `LispKitCS` for macOS and for iOS, with one
+target per platform (`LispKitCS` and `LispKitCS iOS`, each with its tests), like LispKit's
+own project. LispKit is integrated with [Carthage](https://github.com/Carthage/Carthage)
+as XCFrameworks, which contain LispKit for macOS, iOS devices and the iOS Simulator.
 
 1. Build LispKit from source with the Xcode version you use for LispKitCS:
 
    ```bash
-   carthage update --platform macOS --no-use-binaries
+   carthage bootstrap --platform macOS,iOS --use-xcframeworks --no-use-binaries
    ```
 
-   `--no-use-binaries` matters: a prebuilt LispKit binary from a release only works with
-   the Swift compiler that built it, and it leaves no build products in Carthage's cache
-   for the next step.
+   This builds the commit of LispKit in `Cartfile.resolved`; `carthage update` instead
+   moves to the latest commit of LispKit's `master` branch. `--use-xcframeworks` matters
+   for iOS: a plain framework cannot contain both iOS devices and the iOS Simulator.
+   `--no-use-binaries` matters, too: a prebuilt LispKit binary from a release only works
+   with the Swift compiler that built it, and it leaves no build products in Carthage's
+   cache for the next step.
 
 2. Copy the modules of LispKit's package dependencies:
 
@@ -36,15 +41,22 @@ supports macOS. LispKit is integrated with [Carthage](https://github.com/Carthag
    LispKit's compiled module refers to the modules of its Swift package dependencies
    (NumberKit, Atomics, MarkdownKit, …), and the compiler needs them to compile code that
    imports LispKit. Carthage leaves these modules in its build cache. The script copies
-   them into `Carthage/Build/Mac/Modules`, which the Xcode project adds to the Swift
-   include paths. Repeat this step after every `carthage update` or `carthage build`,
-   and after switching to a different Xcode version.
+   them into `Carthage/Build/Modules/macOS`, `iOS` and `iOS-Simulator`, which the Xcode
+   project adds to the Swift include paths of the matching SDK. Repeat this step after
+   every Carthage build and after switching to a different Xcode version.
 
-3. Build and test:
+3. Build and test on macOS and in the iOS Simulator:
 
    ```bash
    xcodebuild test -project LispKitCS.xcodeproj -scheme LispKitCS -destination 'platform=macOS'
    ```
+
+   ```bash
+   xcodebuild test -project LispKitCS.xcodeproj -scheme 'LispKitCS iOS' -destination 'platform=iOS Simulator,name=iPhone 17'
+   ```
+
+   `xcodebuild -project LispKitCS.xcodeproj -scheme 'LispKitCS iOS' -showdestinations`
+   lists the simulators that are installed.
 
 `Carthage/Build` is not under version control, so steps 1 and 2 are needed after cloning
 the repository.
@@ -52,8 +64,9 @@ the repository.
 ### Swift Package Manager
 
 [Package.swift](Package.swift) builds the library `LispKitCS`, the REPL `lispkit-cs` and the
-tests. It depends on the `master` branch of LispKit, like the Cartfile, and needs no
-Carthage setup:
+tests on macOS. It depends on the `master` branch of LispKit, like the Cartfile, and needs
+no Carthage setup. LispKit's package does not support iOS, so iOS apps use the Xcode
+frameworks.
 
 ```bash
 swift build
@@ -135,11 +148,15 @@ build/Build/Products/Debug/lispkit-cs Examples/Tour.lcs
 
 ## Using LispKitCS in an app
 
-`LispKitCS.framework` links `LispKit.framework` but does not embed it. An app that uses
-LispKitCS embeds both frameworks.
+`LispKitCS.framework` links LispKit but does not embed it. An app embeds both: the
+`LispKitCS.framework` built for its platform (target `LispKitCS` for macOS, `LispKitCS
+iOS` for iOS) and `Carthage/Build/LispKit.xcframework`. LispKit's framework contains its
+Scheme libraries and assets, so a LispKit context finds them without further setup. If
+the app compiles against LispKit itself, its Swift include paths also need the modules
+of step 2 above.
 
-A Swift package or an Xcode project can instead add this repository as a package
-dependency and use the product `LispKitCS`. Since LispKit's package does not bundle
-LispKit's resources, the app has to provide them, e.g. by copying
+On macOS, a Swift package or an Xcode project can instead add this repository as a
+package dependency and use the product `LispKitCS`. Since LispKit's package does not
+bundle LispKit's resources, the app has to provide them, e.g. by copying
 `Sources/LispKit/Resources` of LispKit into its bundle and adding the directories to the
 search paths of the LispKit context.
