@@ -35,6 +35,8 @@ import LispKit
             "p:#[ n:1 p:] p:#u8[ n:2 p:] p:#table[ id:x p:]")
     #expect(tokenSummary("2 ** 3 ^ 4") == "n:2 p:** n:3 p:^ n:4")
     #expect(tokenSummary("x => y") == "id:x p:=> id:y")
+    #expect(tokenSummary("a ?? b") == "id:a p:?? id:b")
+    #expect(tokenSummary("a?? b") == "id:a?? id:b")
   }
 
   @Test func numbers() {

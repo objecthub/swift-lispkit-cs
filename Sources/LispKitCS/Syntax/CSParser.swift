@@ -997,15 +997,24 @@ public final class CSParser {
   private static let comparisonOperators: Set<String> = ["<", "<=", ">", ">="]
 
   private func parseComparison() throws -> CSExpr {
-    let first = try self.parseCons()
+    let first = try self.parseDefault()
     var operands = [first]
     var ops: [String] = []
     while let op = self.binaryOperator({ $0.kind == .punct &&
                                          CSParser.comparisonOperators.contains($0.text) }) {
       ops.append(op.text)
-      operands.append(try self.parseCons())
+      operands.append(try self.parseDefault())
     }
     return ops.isEmpty ? first : .comparison(operands, ops, first.pos)
+  }
+
+  /// `a ?? b`: the value of `a`, or of `b` if `a` is void; right-associative
+  private func parseDefault() throws -> CSExpr {
+    let lhs = try self.parseCons()
+    if let op = self.binaryOperator({ $0.isPunct("??") }) {
+      return .binary("??", lhs, try self.parseDefault(), op.pos)
+    }
+    return lhs
   }
 
   private func parseCons() throws -> CSExpr {

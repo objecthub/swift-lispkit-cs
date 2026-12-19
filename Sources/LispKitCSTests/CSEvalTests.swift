@@ -103,11 +103,32 @@ import LispKit
     #expect(try run("\"abc\"[2]") == "#\\c")
     #expect(try run("m := ['a: 1, \"b\": 2]\nm.a + m[\"b\"]") == "3")
     #expect(try run("m := [:]\nm.x = 5\nm[\'x] = m.x + 1\nm.x") == "6")
-    #expect(try run("multi-ref([1], 5, 0)") == "0")
+    #expect(try run("cs-ref([1], 5, 0)") == "0")
     #expect(fails("[1, 2][2]"))
     #expect(fails("[1, 2][-1]"))
     #expect(fails("xs := [1]\nxs[0] = 2"))
-    #expect(fails("['a: 1].b"))
+    // Missing keys of maps yield void
+    #expect(try run("void?(['a: 1].b)") == "#t")
+    #expect(try run("void?(['a: 1]['b])") == "#t")
+    #expect(try run("cs-ref(['a: 1], 'b, 0)") == "0")
+  }
+
+  @Test func defaults() throws {
+    #expect(try run("m := ['a: 1]\nm['a] ?? 0") == "1")
+    #expect(try run("m := ['a: 1]\nm['b] ?? 0") == "0")
+    #expect(try run("m := ['a: 1]\nm.b ?? m.c ?? 3") == "3")
+    #expect(try run("false ?? 1") == "#f")
+    #expect(try run("[] ?? 1") == "()")
+    // The right operand is only evaluated if needed
+    #expect(try run("1 ?? (throw 'no)") == "1")
+    #expect(fails("{} ?? (throw 'yes)"))
+    // Precedence: tighter than comparisons, looser than `::` and arithmetic
+    #expect(try run("m := [:]\nm['x] ?? 1 < 2") == "#t")
+    #expect(try run("m := [:]\n(m['x] ?? 1) + 1") == "2")
+    #expect(try run("m := [:]\nm['x] ?? 1 + 1") == "2")
+    #expect(try run("m := [:]\nm['x] ?? 1 :: []") == "(1)")
+    // Out-of-range indices are still errors
+    #expect(fails("[1, 2][2] ?? 0"))
   }
 
   @Test func collections() throws {
@@ -248,7 +269,7 @@ import LispKit
   /// generated from CS syntax uses.
   @Test func userEnvironment() throws {
     for name in ["cs-equal?", "cs-less?", "cs-append", "cs-write", "cs-display", "cs-string",
-                 "multi-ref", "member-ref", "make-iterator", "cs-register-datatype!", "inf",
+                 "cs-ref", "member-ref", "make-iterator", "cs-register-datatype!", "inf",
                  "nan"] {
       #expect(try run("procedure?(`\(name)`) || number?(`\(name)`)") == "#t", "\(name)")
     }
@@ -438,7 +459,7 @@ import LispKit
       """) == "(#t 2 ((\"name\" . string) (\"age\" . integer)) 34 #f #t #t)")
     // The procedures that CS syntax maps to work from Scheme, too
     #expect(scheme("""
-      (list (multi-ref people 0)
+      (list (cs-ref people 0)
             (member-ref people 'name)
             (cs-equal? people (cs-table '("name" "age") (list (list "Alice" 34)
                                                               (list "Bob" (void))) '()))

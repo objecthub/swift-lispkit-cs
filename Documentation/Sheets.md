@@ -935,7 +935,7 @@ categories := [p[0]: p[2] for p in self.Products]
 per-category := [:]
 for o in self.Orders do {
   category := categories[o[1]]
-  per-category[category] = multi-ref(per-category, category, 0) + line-total(o, ps)
+  per-category[category] = (per-category[category] ?? 0) + line-total(o, ps)
 }
 by-category := #table[category, revenue: double; [c, r] for (c, r) in per-category]
 show("Revenue per category", table-sort(by-category, "revenue" :: 'descending))

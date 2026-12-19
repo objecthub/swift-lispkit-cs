@@ -19,13 +19,6 @@
     { "path": "Package.resolved" },
     {
       "kind": "group",
-      "path": "Scripts",
-      "children": [
-        { "path": "copy-carthage-modules.sh" },
-      ],
-    },
-    {
-      "kind": "group",
       "path": "Sources/LispKitCS",
       "children": [
         {
@@ -434,6 +427,12 @@
         { "path": "Library.md" },
         { "path": "Sheets.md" },
         { "path": "GrammarReview.md" },
+      ],
+    }, {
+      "kind": "group",
+      "path": "Scripts",
+      "children": [
+        { "path": "copy-carthage-modules.sh" },
       ],
     }, {
       "kind": "group",

@@ -51,6 +51,13 @@ import LispKit
     #expect(translation("2 ^ -1") == "(expt 2 -1)")
     #expect(translation("a && b || not c") == "(or (and a b) (not c))")
     #expect(translation("!a") == "(not a)")
+    #expect(translation("a ?? b ?? c") == "(?? a (?? b c))")
+    #expect(translation("a ?? b < c") == "(cs-less? (?? a b) c)")
+    #expect(translation("a ?? b + 1") == "(?? a (+ b 1))")
+    #expect(translation("a ?? b :: c") == "(?? a (cons b c))")
+    #expect(translation("x :: a ?? b") == "(?? (cons x a) b)")
+    #expect(translation("m[k] = 1") == "(cs-set! m k 1)")
+    #expect(translation("m[k]") == "(cs-ref m k)")
   }
 
   @Test func calls() {
@@ -61,12 +68,12 @@ import LispKit
             "(let %loop () (let* ((%value (%iterator))) (if (cs-end? %value) (void) " +
             "(let* ((x %value)) (begin (set! %acc (cons x %acc)) (%loop))))))) (reverse %acc)))")
     #expect(translation("obj.f(x)") == "((member-ref obj (quote f)) x)")
-    #expect(translation("xs[0]") == "(multi-ref xs 0)")
+    #expect(translation("xs[0]") == "(cs-ref xs 0)")
   }
 
   @Test func assignments() {
     #expect(translation("x = 1") == "(set! x 1)")
-    #expect(translation("xs[0] = 1") == "(multi-set! xs 0 1)")
+    #expect(translation("xs[0] = 1") == "(cs-set! xs 0 1)")
     #expect(translation("p.y = 1") == "(member-set! p (quote y) 1)")
     #expect(translation("(a, b) = (b, a)") ==
             "(let-values (((%t %t) (values b a))) (set! a %t) (set! b %t))")
@@ -363,7 +370,7 @@ import LispKit
             "(begin (set! %acc (cons (list i (* i i)) %acc)) (%loop (+ %i " +
             "%step))))))) (reverse %acc)) (quote ()))")
     #expect(translation("s.x.y = 1") == "(member-set! (member-ref s (quote x)) (quote y) 1)")
-    #expect(translation("f(a)(b)[c].d") == "(member-ref (multi-ref ((f a) b) c) (quote d))")
+    #expect(translation("f(a)(b)[c].d") == "(member-ref (cs-ref ((f a) b) c) (quote d))")
   }
 
   /// Spreadsheet references, with references enabled

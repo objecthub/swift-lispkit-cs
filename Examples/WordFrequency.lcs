@@ -5,8 +5,9 @@
 // first letter.
 //
 // Shows: strings and characters, maps (creation, update, map comprehensions, iteration
-// over entries), sorting, `switch` with several labels per case, `unless` in a for loop,
-// comprehensions over strings, s-expressions with `@(...)` and imports that rename.
+// over entries, defaults for missing keys with `??`), sorting, `switch` with several
+// labels per case, `unless` in a for loop, comprehensions over strings, s-expressions
+// with `@(...)` and imports that rename.
 
 import lispkit.base, (srfi.1 only delete-duplicates rename delete-duplicates as unique)
 
@@ -33,7 +34,7 @@ words(s) := {
 // A map from every word to the number of its occurrences
 count(ws) := {
   counts := [:]
-  for w in ws do counts[w] = multi-ref(counts, w, 0) + 1
+  for w in ws do counts[w] = (counts[w] ?? 0) + 1
   counts
 }
 
@@ -60,8 +61,8 @@ kind(w) := switch string-length(w) {
   default: 'long
 }
 kinds := count([kind(w) for w in ws])
-display("short words: " & multi-ref(kinds, 'short, 0) & ", medium: " &
-        multi-ref(kinds, 'medium, 0) & ", long: " & multi-ref(kinds, 'long, 0) & "\n")
+display("short words: " & (kinds.short ?? 0) & ", medium: " & (kinds.medium ?? 0) &
+        ", long: " & (kinds.long ?? 0) & "\n")
 display("longest words: " & {
   longest := apply(max, [string-length(w) for w in ws])
   unique([w for w in ws if string-length(w) == longest])

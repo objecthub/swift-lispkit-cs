@@ -6,7 +6,8 @@ imported into CS environments. Since it is a regular LispKit library, Scheme cod
 import it, too, and use every feature of CS with Scheme syntax.
 
 Most procedures are what a CS construct translates into: `a == b` calls `cs-equal?`,
-`xs[i]` calls `multi-ref`, `p.x` calls `member-ref`, and a table literal calls `cs-table`.
+`xs[i]` calls `cs-ref`, `p.x` calls `member-ref`, `a ?? b` uses the syntax `??`, and a table
+literal calls `cs-table`.
 CS code rarely calls them directly, but they are useful as procedure values, for example
 `sort(cs-less?, names)`, and in Scheme code.
 
@@ -109,22 +110,24 @@ get-output-string(port)                       // ⇒ "\"hi\"hi[1, b]"
 
 ## Indexing and member access
 
-**`multi-ref(obj, key)`**, **`multi-ref(obj, key, default)`**
+**`cs-ref(obj, key)`**, **`cs-ref(obj, key, default)`**
 
 Returns the element of `obj` selected by `key`; this is what `obj[key]` translates to.
 Lists, vectors, strings and bytevectors take a zero-based exact integer; maps take any key;
 tables take a row index (the row as a list) or a column name (the column as a growable
 vector); records take a field index or a field name. If the element does not exist,
-`multi-ref` returns `default` if it is given, and raises an error otherwise.
+`cs-ref` returns `default` if it is given. Otherwise, a missing key of a map yields void, so
+that `m[k] ?? d` supplies a default, and every other missing element is an error.
 
 ```lcs
-multi-ref([10, 20, 30], 1)                    // ⇒ 20
-multi-ref([10, 20, 30], 5, 'none)             // ⇒ none
-multi-ref(['a: 1], 'b, 0)                     // ⇒ 0
-multi-ref("hello", 9)                         // ⇒ error: index 9 out of range
+cs-ref([10, 20, 30], 1)                          // ⇒ 20
+cs-ref([10, 20, 30], 5, 'none)                   // ⇒ none
+cs-ref(['a: 1], 'b, 0)                           // ⇒ 0
+void?(cs-ref(['a: 1], 'b))                       // ⇒ true
+cs-ref("hello", 9)                               // ⇒ error: index 9 out of range
 ```
 
-**`multi-set!(obj, key, value)`**
+**`cs-set!(obj, key, value)`**
 
 Sets the element of `obj` selected by `key` to `value`; this is what `obj[key] = value`
 translates to. Vectors, strings, bytevectors and maps can be modified, and records in
@@ -132,7 +135,7 @@ their mutable fields. Lists and tables are immutable.
 
 ```lcs
 v := #[1, 2, 3]
-multi-set!(v, 0, 'x)
+cs-set!(v, 0, 'x)
 v                                             // ⇒ #[x, 2, 3]
 ```
 
@@ -141,7 +144,7 @@ v                                             // ⇒ #[x, 2, 3]
 Returns member `name`, a symbol, of `obj`; this is what `obj.name` translates to. For
 records, it returns the field `name`; for maps, the value of key `name`; for tables, the
 column `name`; for datatype values defined in CS, the argument of parameter `name`; and for
-sheets, the named table `name`.
+sheets, the named table `name`. As with `cs-ref`, a missing key of a map yields void.
 
 ```lcs
 record Account(owner, mutable balance)
@@ -161,6 +164,13 @@ member-set!(acct, 'balance, 150)
 acct                                          // ⇒ Account("Ada", 150)
 member-set!(acct, 'owner, "Bob")              // ⇒ error: cannot modify immutable field owner
 ```
+
+**`(?? a b …)`**
+
+The syntax behind `a ?? b`: evaluates `a` and returns its value unless it is void; then it
+evaluates and returns `b`. With more operands, `(?? a b c)` is `(?? a (?? b c))`. Being a
+syntax rather than a procedure, it is used in Scheme code, e.g. `(?? (cs-ref m k) 0)`; CS
+code writes `m[k] ?? 0`.
 
 ---
 

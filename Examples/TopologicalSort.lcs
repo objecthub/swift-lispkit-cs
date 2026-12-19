@@ -8,8 +8,9 @@
 // Port of LispKit's example `Topological.scm` (whose algorithm was originally written by
 // Mikael Djurfeldt); this version also detects cycles.
 //
-// Shows: s-expression literals, symbols, maps and map comprehensions, `switch` on
-// symbols, `throw` with a list, and `try`/`catch` with a condition.
+// Shows: s-expression literals, symbols, maps and map comprehensions, defaults for
+// missing keys with `??`, `switch` on symbols, `throw` with a list, and `try`/`catch`
+// with a condition.
 
 import lispkit.base
 
@@ -20,12 +21,12 @@ topological-sort(graph) := {
   state := [:]                                  // vertex => 'active or 'done
   sorted := []
   // Depth-first search; a vertex is added to `sorted` after all vertices it points to
-  visit(u) := switch multi-ref(state, u, 'new) {
+  visit(u) := switch state[u] ?? 'new {
     case 'done: {}
     case 'active: throw ['cycle, u]
     default: {
       state[u] = 'active
-      for v in multi-ref(edges, u, []) do visit(v)
+      for v in edges[u] ?? [] do visit(v)
       state[u] = 'done
       sorted = u :: sorted
     }

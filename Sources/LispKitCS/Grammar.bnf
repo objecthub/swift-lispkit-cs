@@ -6,7 +6,8 @@
 ;; in this syntax and returns a regular LispKit abstract syntax tree (a value of LispKit's
 ;; `Expr` enum). Syntax errors are reported as a side effect.
 ;;
-;; Revision 14: incorporates the decisions of the first thirteen review rounds. The rationale,
+;; Revision 15: incorporates the decisions of the first thirteen review rounds and the
+;; operator `??`. The rationale,
 ;; open questions and corner cases are in `Documentation/GrammarReview.md`; remarks such as
 ;; [L1], [P1], [D1] or [F1] in this file refer to the sections of that document.
 ;;
@@ -452,7 +453,7 @@ operator              = binary-operator | prefix-operator
 binary-operator       = ':=' | '=' | '=>'
                       | '||' | '∨' | '&&' | '∧'
                       | '==' | '!=' | '≠' | '<' | '<=' | '≤' | '>' | '>=' | '≥'
-                      | '::' | '&'
+                      | '??' | '::' | '&'
                       | '+' | '-' | '−' | '*' | '×' | '/' | '÷' | '%' | '^' | '**'
 prefix-operator       = '-' | '−' | '+' | '!' | '¬' | '=>'
 punctuation           = '(' | ')' | '[' | ']' | '{' | '}' | '#[' | '#u8[' | '#table['
@@ -464,7 +465,7 @@ punctuation           = '(' | ')' | '[' | ']' | '{' | '}' | '#[' | '#u8[' | '#ta
 ;; =========================================================================================
 ;;
 ;; The comment after an alternative shows the LispKit expression it maps to. All names
-;; that the mapping introduces (`define`, `lambda`, `gvector`, `multi-ref`, ...) are
+;; that the mapping introduces (`define`, `lambda`, `gvector`, `cs-ref`, ...) are
 ;; resolved in a fixed CS core environment, not in the user's environment, so user
 ;; definitions cannot change the meaning of the syntax [D12]. The CS prelude library
 ;; `(lispkit cs)` provides the helper procedures and the CS printer [D5, D9, F2, F4, F5,
@@ -632,7 +633,7 @@ Formals               = ident                                       ; (x)
 
 ;; Assignment targets [D9, F3, F4]
 Target                = ident                                       ; (set! x e)
-                      | Postfix '[' Expression ']'                  ; (multi-set! obj sel e)
+                      | Postfix '[' Expression ']'                  ; (cs-set! obj sel e)
                       | Postfix '.' ident                           ; (member-set! obj 'id e)
                       | '(' Variables ')'                           ; multiple values [F3]:
                                                                     ; (let-values ((tmps e))
@@ -730,6 +731,8 @@ FinallyClause         = 'finally' Expression
 ;;                                         (cs-greater? a b), (cs-greater-equal? a b);
 ;;                                         a < b <= c: (and (cs-less? a b) (cs-less-equal? b c)),
 ;;                                         evaluating b once; (cs-less? a b c) if all are equal
+;;   ??                         right      (?? a b): a, or b if a is void; b is only
+;;                                         evaluated if needed
 ;;   ::                         right      (cons a b)
 ;;   &                          left       (cs-append a b)
 ;;   +  -  −                    left       (+ a b), (- a b)
@@ -755,7 +758,8 @@ Conjunction           = Negation ( ( '&&' | 'and' | '∧' ) Negation )*
 Negation              = 'not' Negation
                       | Equality
 Equality              = Comparison ( ( '==' | '!=' | '≠' ) Comparison )?
-Comparison            = ConsExpression ( ( '<' | '<=' | '>' | '>=' | '≤' | '≥' ) ConsExpression )*
+Comparison            = Default ( ( '<' | '<=' | '>' | '>=' | '≤' | '≥' ) Default )*
+Default               = ConsExpression ( '??' Default )?
 ConsExpression        = Concatenation ( '::' ConsExpression )?
 Concatenation         = Sum ( '&' Sum )*
 Sum                   = Product ( ( '+' | '-' | '−' ) Product )*
@@ -770,7 +774,7 @@ Power                 = Postfix ( ( '^' | '**' ) Unary )?
 
 Postfix               = Primary Suffix*
 Suffix                = '(' Arguments? ')'                          ; (f arg ...), see Argument
-                      | '[' Expression ']'                          ; (multi-ref obj sel)
+                      | '[' Expression ']'                          ; (cs-ref obj sel)
                       | '.' ident                                   ; (member-ref obj 'id)
                       | '.' Reference                               ; reference in sheet obj
                       | '(' Expression Comprehension ')'            ; generator argument [F7]:

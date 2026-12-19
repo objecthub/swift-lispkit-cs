@@ -38,7 +38,7 @@ bulk-orders() := length([o for o in self.Orders if !void?(o[2]) && o[2] >= B5])
 
 best-seller() := {
   units := [:]
-  for o in self.Orders do if !void?(o[2]) then units[o[1]] = multi-ref(units, o[1], 0) + o[2]
+  for o in self.Orders do if !void?(o[2]) then units[o[1]] = (units[o[1]] ?? 0) + o[2]
   best := {}
   for (sku, n) in units do if best == {} || n > units[best] then best = sku
   names()[best]
@@ -82,7 +82,7 @@ categories := [p[0]: p[2] for p in self.Products]
 per-category := [:]
 for o in self.Orders do {
   category := categories[o[1]]
-  per-category[category] = multi-ref(per-category, category, 0) + line-total(o, ps)
+  per-category[category] = (per-category[category] ?? 0) + line-total(o, ps)
 }
 by-category := #table[category, revenue: double; [c, r] for (c, r) in per-category]
 show("Revenue per category", table-sort(by-category, "revenue" :: 'descending))

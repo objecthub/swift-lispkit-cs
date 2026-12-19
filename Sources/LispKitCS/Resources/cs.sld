@@ -46,8 +46,9 @@
           cs-write-string
           cs-display-string
           cs-load
-          multi-ref
-          multi-set!
+          cs-ref
+          cs-set!
+          ??
           member-ref
           member-set!
           make-iterator
@@ -242,7 +243,7 @@
             (else
               (error "index $0 out of range for $1; valid indices are 0 to $2" idx obj (- n 1)))))
 
-    (define (multi-ref obj key . default)
+    (define (cs-ref obj key . default)
       (cond ((list? obj)
               (if (cs-check-index obj key (length obj) default)
                   (list-ref obj key)
@@ -260,10 +261,8 @@
                   (bytevector-u8-ref obj key)
                   (car default)))
             ((hashtable? obj)
-              (let ((value (hashtable-ref obj key cs-missing)))
-                (cond ((not (eq? value cs-missing)) value)
-                      ((pair? default) (car default))
-                      (else (error "key $0 not found in $1" key obj)))))
+              ;; A missing key yields the default, or void (`m[k] ?? d`)
+              (hashtable-ref obj key (if (pair? default) (car default) (void))))
             ((data-frame? obj)
               (cond ((exact-integer? key)
                       (if (cs-check-index obj key (data-frame-row-count obj) default)
@@ -286,7 +285,7 @@
             (else
               (error "cannot index $0 with $1" obj key))))
 
-    (define (multi-set! obj key value)
+    (define (cs-set! obj key value)
       (cond ((or (null? obj) (pair? obj))
               (error "cannot modify $0: lists are immutable" obj))
             ((gvector? obj)
@@ -353,16 +352,23 @@
                   (apply make args)
                   (error "$0 expects $1 arguments, but received $2" name n (length args)))))))
 
+    ;; `a ?? b`: the value of `a`, or the value of `b` if `a` is void; `b` is only
+    ;; evaluated if needed. `(?? a b c)` is `(?? a (?? b c))`.
+    (define-syntax ??
+      (syntax-rules ()
+        ((_ a) a)
+        ((_ a b c ...)
+          (let ((x a))
+            (if (void? x) (?? b c ...) x)))))
+
     ;; Member access (F4)
 
     (define (member-ref obj name)
       (cond ((cs-record? obj)
               (record-ref obj (record-type-field-index (record-type obj) name)))
             ((hashtable? obj)
-              (let ((value (hashtable-ref obj name cs-missing)))
-                (if (eq? value cs-missing)
-                    (error "$0 has no member $1" obj name)
-                    value)))
+              ;; A missing key yields void, as for `m['name]`
+              (hashtable-ref obj name (void)))
             ((data-frame? obj)
               (if (data-frame-has-column? obj name)
                   (cs-table-column obj name)
@@ -888,8 +894,9 @@
           cs-write
           cs-display
           cs-load
-          multi-ref
-          multi-set!
+          cs-ref
+          cs-set!
+          ??
           member-ref
           member-set!
           make-iterator

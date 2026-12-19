@@ -13,6 +13,14 @@ This document accompanies `Sources/LispKitCS/Grammar.bnf`. Revision 14 encloses 
 
 ## Decision log
 
+### Defaults for missing keys (after milestone 10)
+
+| Item | Decision | Where |
+|---|---|---|
+| `cs-ref` | `multi-ref` and `multi-set!` are renamed `cs-ref` and `cs-set!`, without aliases, so that CS programs never need the old names; the `cs-` prefix marks them as procedures of `(lispkit cs)` and avoids clashes with names in Scheme code. `cs-ref` keeps its optional default | D9, prelude |
+| Missing keys | Looking up a key that a map does not contain yields void, with `m[k]` as with `m.k`, as Swift dictionaries yield `nil`. Indices out of range for lists, vectors, strings and bytevectors, unknown record fields and table columns remain errors | D9, F4 |
+| `??` | `a ?? b` is `a` unless `a` is void, then `b`; `b` is only evaluated if needed. It is right-associative and lies between the comparisons and `::`, as Swift's `??` lies between comparisons and ranges, so `(m[k] ?? 0) + 1` needs parentheses. It translates to the syntax `(?? a b)` of `(lispkit cs)`, which accepts more operands for chains | D3, D5 |
+
 ### Formatter and syntax conversion (milestone 7)
 
 | Item | Decision | Where |
@@ -216,7 +224,7 @@ This document accompanies `Sources/LispKitCS/Grammar.bnf`. Revision 14 encloses 
 | D6 | Chained comparisons; `==`/`!=` are non-associative | `Comparison`, `Equality` |
 | D7 | Multi-label `case`, optional final `default`, `switch` is a primary expression | `Switch` |
 | D8 | Blocks: `begin`, `(let () …)` or spliced into bodies | `Block` |
-| D9 | `multi-ref`/`multi-set!` in the prelude, indexed assignment | `Suffix`, `Target` |
+| D9 | `cs-ref`/`cs-set!` in the prelude, indexed assignment | `Suffix`, `Target` |
 | D10 | Keys are expressions, symbols are quoted; `equal?` hashtables, `[:]` | `Map` |
 | D11 | Quote restricted to symbols, literals, `'( … )` and quoted collections `'[ … ]` | `Quote` |
 | D13 | `while … unless ident do …` kept | `Expression` |
@@ -467,7 +475,7 @@ A statement is parsed as an expression first, then reinterpreted when one of `:=
 | `f(a, b = 1)` | `(define f (opt*-lambda (a (b 1)) …))` | error | error |
 | `(a, b = 1)` | error (no defaults for values) | error | `(opt*-lambda (a (b 1)) …)` |
 | `(a, b)`, `(a, r...)`, `()` | `(define-values …)` | multiple assignment | `(lambda …)` |
-| `xs[i]` | error | `(multi-set! …)` | error |
+| `xs[i]` | error | `(cs-set! …)` | error |
 | `p.x` | error | `(member-set! …)` | error |
 
 Reinterpretation checks that the arguments of a call are plain identifiers or assignments `x = e` (which become parameters with defaults, D1), that no required parameter follows an optional one, that only the last one is a spread (which becomes the rest parameter), and that no identifier occurs twice. An assignment `x = e` in an argument list that is not reinterpreted is an error (there are no keyword arguments); `f((x = 1))` assigns explicitly. Errors are reported at the position of the offending argument. The spread notation `xs...` in calls and the rest notation `xs...` in parameters coincide, so the cover grammar needs no special case.
@@ -552,6 +560,7 @@ Conditions (`if`, `while`, `switch`, for-header clauses, `catch … if`) are `Di
 | `&&` `and` `∧`, `\|\|` `or` `∨` | `and`, `or` | Return the deciding operand, not a boolean. |
 | unary `+` | `(+ a)` | Checks that the operand is a number; folded for literals. |
 | `&` | `(cs-append a b)` | See below. |
+| `??` | `(?? a b)` | `a` unless it is void, then `b`, which is only evaluated if needed. Right-associative, between the comparisons and `::`. Missing map keys yield void, so `m[k] ?? 0` supplies a default (decided after milestone 10). |
 
 **Comparisons** (decided). `1 < 2.5`, `1/3 < 0.4` and `2 ** 100 > 1e30` compare by numerical value, whether the numbers are fixnums, bignums, rationals or flonums. `1 < "a"`, `"a" < #\b` and `true < false` are errors naming both operands. Comparisons involving NaN are false. Complex numbers with a non-zero imaginary part are not ordered and are an error (decided). Strings compare with `string<?` and characters with `char<?`, that is by Unicode code points (decided): `"B" < "a"` and `"Z" < "é"` are true. Case-insensitive or locale-aware ordering is available through explicit calls such as `string-ci<?`. Date-times compare with date-times by point in time (`date-time<?`, F13); comparing a date-time with a number is an error.
 
@@ -589,9 +598,9 @@ A block without definitions maps to `(begin …)`. A block with definitions maps
 
 ### [D9] Indexing and the prelude (decided)
 
-`xs[i]` maps to `(multi-ref xs i)`. `xs[i] = v` maps to `(multi-set! xs i v)`. Both live in the prelude `(lispkit cs)`:
+`xs[i]` maps to `(cs-ref xs i)`. `xs[i] = v` maps to `(cs-set! xs i v)`. Both live in the prelude `(lispkit cs)`:
 
-| Type | `multi-ref` | `multi-set!` |
+| Type | `cs-ref` | `cs-set!` |
 |---|---|---|
 | list | `list-ref`; index must be an exact integer in range | error: LispKit lists are immutable |
 | vector, gvector | `vector-ref` with a range check | `vector-set!` (an error for immutable vectors) |
@@ -601,7 +610,7 @@ A block without definitions maps to `(begin …)`. A block with definitions maps
 | record | field by name (symbol) or index | field mutator; error for immutable fields |
 | table | row by index (from 0) as a list; column by name as a vector | error: tables are immutable |
 
-Index errors name the object, the index and the valid range. Negative indices are errors. Python-style counting from the end is not supported. To get a default instead of an error, call the procedure directly: `multi-ref(table, key, 0)`. `multi-ref` is a valid CS identifier.
+Index errors name the object, the index and the valid range. Negative indices are errors. Python-style counting from the end is not supported. A missing key of a map yields void, so `m[k] ?? 0` supplies a default; for other collections, `cs-ref(xs, i, 0)` returns a default instead of raising an error.
 
 ### [D10] Maps (decided)
 
@@ -642,7 +651,7 @@ The CS printer writes data as a quoted collection without its quote (F9), so `'[
 
 ### [D12] Hygiene (decided)
 
-Every name introduced by a mapping (`define`, `lambda`, `if`, `cons`, `list`, `gvector`, `cs-equal?`, `multi-ref`, `while`, `guard`, …) is emitted as a lexically qualified symbol `Symbol(sym, coreEnv)`. LispKit's own compiler uses this mechanism. The CS core environment imports `(lispkit base)`, `(lispkit iterate)`, `(lispkit hashtable)`, `(lispkit record)`, `(lispkit gvector)`, `(lispkit dynamic)`, `(lispkit datatype)`, `(lispkit internal)` (for record patterns, F4), `(lispkit date-time)` and `(lispkit cs runtime)`. Tables need no import there, since table literals only call `cs-table`. User definitions such as `list := 5` therefore never change what `[1, 2]` means.
+Every name introduced by a mapping (`define`, `lambda`, `if`, `cons`, `list`, `gvector`, `cs-equal?`, `cs-ref`, `while`, `guard`, …) is emitted as a lexically qualified symbol `Symbol(sym, coreEnv)`. LispKit's own compiler uses this mechanism. The CS core environment imports `(lispkit base)`, `(lispkit iterate)`, `(lispkit hashtable)`, `(lispkit record)`, `(lispkit gvector)`, `(lispkit dynamic)`, `(lispkit datatype)`, `(lispkit internal)` (for record patterns, F4), `(lispkit date-time)` and `(lispkit cs runtime)`. Tables need no import there, since table literals only call `cs-table`. User definitions such as `list := 5` therefore never change what `[1, 2]` means.
 
 Macros of `(lispkit datatype)` recognize the literals `where`, `else`, `or`, `as`, `list`, `quote`, `unquote` and `_` by binding. The translator emits these literals as qualified symbols of the core environment, so they match the library's literals, and user definitions of names such as `as` or `list` cannot interfere.
 
@@ -1105,8 +1114,8 @@ To work by name, use columns instead of rows: `people.age` is the column as a ve
   | CS | Scheme |
   |---|---|
   | `#table[name, age: integer; "Alice", 34]` | `(cs-table '("name" "age") (list (list "Alice" 34)) '(("age" . integer)))` |
-  | `t[i]` | `(multi-ref t i)` |
-  | `t["age"]`, `t.age` | `(multi-ref t "age")`, `(member-ref t 'age)` |
+  | `t[i]` | `(cs-ref t i)` |
+  | `t["age"]`, `t.age` | `(cs-ref t "age")`, `(member-ref t 'age)` |
   | `for r in t do …` | iteration with `(make-iterator t)` |
   | `t == u` | `(cs-equal? t u)` |
   | printing a table | `(cs-write t)`, `(cs-string t)` |
@@ -1219,7 +1228,7 @@ Corner cases:
 | `cs-less?`, `cs-less-equal?`, `cs-greater?`, `cs-greater-equal?` | `<`, `<=`, `>`, `>=` | variadic; real numbers, strings, characters or date-times, not mixed (D5, F13) |
 | `cs-append` | `&` | D5 |
 | `cs-write`, `cs-display`, `cs-string` | REPL, `&` | CS printer (F9); void displays as `""` |
-| `multi-ref`, `multi-set!` | `xs[i]`, `xs[i] = v` | D9 |
+| `cs-ref`, `cs-set!` | `xs[i]`, `xs[i] = v` | D9 |
 | `member-ref`, `member-set!` | `p.x`, `p.x = v` | records, maps, datatype values, tables (F4) |
 | `cs-register-datatype!` | datatype definitions | parameter names for member access (F10); exported |
 | `make-iterator` | `for`, comprehensions | F2, F7 |

@@ -399,6 +399,12 @@ final class CSToLispKit {
            case let inner = self.elements(args[0]), inner.count >= 3 {
           return make([head] + inner.dropFirst() + [args[1]])
         }
+      case "??":
+        // Right-nested chains: (?? a (?? b c)) is (?? a b c)
+        if args.count == 2, self.head(args[1]) == name,
+           CSReadableTranslation.unmark(args[1]).0 == nil {
+          return make([head, args[0]] + self.elements(args[1]).dropFirst())
+        }
       case "and", "or":
         var flat: [Expr] = []
         for arg in args {

@@ -814,7 +814,7 @@ public final class CSSourceAnalysis {
 
   /// The binary and prefix operators, in their canonical spelling
   private static let operators: Set<String> = [
-    ":=", "=", "=>", "||", "&&", "==", "!=", "<", "<=", ">", ">=", "::", "&",
+    ":=", "=", "=>", "||", "&&", "==", "!=", "<", "<=", ">", ">=", "::", "??", "&",
     "+", "-", "*", "/", "%", "^", "**", "!"
   ]
 

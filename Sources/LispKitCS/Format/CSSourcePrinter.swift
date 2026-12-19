@@ -761,7 +761,7 @@ final class CSSourcePrinter {
   // MARK: - Precedence
 
   /// The precedence level of an expression: 0 for the forms that extend as far to the
-  /// right as possible, up to 13 for primary expressions.
+  /// right as possible, up to 14 for primary expressions.
   private func level(_ e: CSExpr) -> Int {
     switch e {
       case .lambda(_, _, _), .assign(_, _, _), .ifExpr(_, _, _, _), .letExpr(_, _, _),
@@ -769,24 +769,24 @@ final class CSSourcePrinter {
            .throwExpr(_, _):
         return 0
       case .binary(let op, _, _, _):
-        return CSSourcePrinter.binaryLevel[op] ?? 8
+        return CSSourcePrinter.binaryLevel[op] ?? 9
       case .unary(let op, _, _):
-        return op == "not" ? 3 : 10
+        return op == "not" ? 3 : 11
       case .comparison(_, _, _):
         return 5
       case .literal(let value, let pos):
-        return self.isNegativeLiteral(value, pos) ? 10 : 13
+        return self.isNegativeLiteral(value, pos) ? 11 : 14
       case .call(_, _, _), .generatorCall(_, _, _, _), .index(_, _, _), .member(_, _, _),
            .sheetReference(_, _, _):
-        return 12
-      default:
         return 13
+      default:
+        return 14
     }
   }
 
   private static let binaryLevel: [String: Int] = [
-    "or": 1, "and": 2, "==": 4, "!=": 4, "::": 6, "&": 7, "+": 8, "-": 8,
-    "*": 9, "/": 9, "%": 9, "mod": 9, "rem": 9, "^": 11
+    "or": 1, "and": 2, "==": 4, "!=": 4, "??": 6, "::": 7, "&": 8, "+": 9, "-": 9,
+    "*": 10, "/": 10, "%": 10, "mod": 10, "rem": 10, "^": 12
   ]
 
   /// True if `e` ends with a form that would take a following `else`.
@@ -953,26 +953,26 @@ final class CSSourcePrinter {
       case .tuple(let elems, let pos):
         return self.elements("(", elems, ")", pos)
       case .call(let f, let args, let pos):
-        return self.expr(f, 12) + self.elements("(", args, ")", pos)
+        return self.expr(f, 13) + self.elements("(", args, ")", pos)
       case .generatorCall(let f, let elem, let headers, _):
-        return self.expr(f, 12) +
+        return self.expr(f, 13) +
                .group("(" + .align(self.element(elem) + self.forHeaders(headers)) + ")")
       case .index(let obj, let selector, _):
-        return self.expr(obj, 12) + "[" + .align(self.expr(selector, 0)) + "]"
+        return self.expr(obj, 13) + "[" + .align(self.expr(selector, 0)) + "]"
       case .member(let obj, let name, _):
-        return self.expr(obj, 12) + "." + self.name(name)
+        return self.expr(obj, 13) + "." + self.name(name)
       case .sheetReference(let obj, let ref, let pos):
         if let i = self.index(at: pos), i + 1 < self.tokens.count,
            self.tokens[i + 1].kind == .reference {
-          return self.expr(obj, 12) + "." + self.tokens[i + 1].lexeme
+          return self.expr(obj, 13) + "." + self.tokens[i + 1].lexeme
         }
-        return self.expr(obj, 12) + "." + ref.text
+        return self.expr(obj, 13) + "." + ref.text
       case .unary(let op, let operand, let pos):
         let text = self.operatorText(op, pos)
         if op == "not" {
           return text + " " + self.expr(operand, 3)
         }
-        let doc = self.expr(operand, 10)
+        let doc = self.expr(operand, 11)
         // Avoid `--x` and a sign that would be folded into a number
         if case .unary(let inner, _, _) = operand, inner == "-" || inner == "+" {
           return text + "(" + doc + ")"
@@ -1221,23 +1221,23 @@ final class CSSourcePrinter {
   }
 
   private func binary(_ op: String, _ lhs: CSExpr, _ rhs: CSExpr, _ pos: CSPosition) -> CSDoc {
-    let level = CSSourcePrinter.binaryLevel[op] ?? 8
+    let level = CSSourcePrinter.binaryLevel[op] ?? 9
     if op == "^" {
-      return self.expr(lhs, 12) + " " + self.operatorText(op, pos) + " " + self.expr(rhs, 10)
+      return self.expr(lhs, 13) + " " + self.operatorText(op, pos) + " " + self.expr(rhs, 11)
     }
     // Flatten left-associative chains of the same level, so that a broken chain has one
     // operand per line, aligned with the first operand
     var operands: [(String, CSExpr)] = []
     var first = lhs
-    if op == "::" {
+    if op == "::" || op == "??" {
       // Right-associative
-      var res = self.expr(lhs, 7) + " " + self.operatorText(op, pos) + .line
+      var res = self.expr(lhs, level + 1) + " " + self.operatorText(op, pos) + .line
       var r = rhs
-      while case .binary("::", let l, let rr, let p) = r {
-        res = res + self.expr(l, 7) + " " + self.operatorText("::", p) + .line
+      while case .binary(op, let l, let rr, let p) = r {
+        res = res + self.expr(l, level + 1) + " " + self.operatorText(op, p) + .line
         r = rr
       }
-      return .group(.align(res + self.expr(r, 6)))
+      return .group(.align(res + self.expr(r, level)))
     }
     if level == 4 {
       return .group(.align(self.expr(lhs, 5) + " " + self.operatorText(op, pos) +
@@ -1245,7 +1245,7 @@ final class CSSourcePrinter {
     }
     operands.append((self.operatorText(op, pos), rhs))
     while case .binary(let lop, let ll, let lr, let lpos) = first,
-          CSSourcePrinter.binaryLevel[lop] ?? 8 == level {
+          CSSourcePrinter.binaryLevel[lop] ?? 9 == level {
       operands.append((self.operatorText(lop, lpos), lr))
       first = ll
     }
@@ -1262,9 +1262,9 @@ final class CSSourcePrinter {
       case .variable(let name):
         return self.name(name)
       case .index(let obj, let selector, _):
-        return self.expr(obj, 12) + "[" + self.expr(selector, 0) + "]"
+        return self.expr(obj, 13) + "[" + self.expr(selector, 0) + "]"
       case .member(let obj, let name, _):
-        return self.expr(obj, 12) + "." + self.name(name)
+        return self.expr(obj, 13) + "." + self.name(name)
       case .values(let vars, _):
         return self.variables(vars)
     }

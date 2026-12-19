@@ -391,7 +391,7 @@ public final class CSTranslator {
         return self.list([self.translate(fun),
                           self.comprehension(.list, elem, headers)])
       case .index(let obj, let selector, _):
-        return self.call("multi-ref", self.translate(obj), self.translate(selector))
+        return self.call("cs-ref", self.translate(obj), self.translate(selector))
       case .member(let obj, let name, _):
         return self.call("member-ref", self.translate(obj), self.quote(self.u(name)))
       case .sheetReference(let obj, let ref, _):
@@ -495,6 +495,8 @@ public final class CSTranslator {
         return self.call("not", self.call("cs-equal?", lhs, rhs))
       case "::":
         return self.call("cons", lhs, rhs)
+      case "??":
+        return self.call("??", lhs, rhs)
       case "&":
         return self.call("cs-append", lhs, rhs)
       case "%":
@@ -591,7 +593,7 @@ public final class CSTranslator {
       case .variable(let name):
         return self.call("set!", self.u(name), value)
       case .index(let obj, let selector, _):
-        return self.call("multi-set!", self.translate(obj), self.translate(selector), value)
+        return self.call("cs-set!", self.translate(obj), self.translate(selector), value)
       case .member(let obj, let name, _):
         return self.call("member-set!", self.translate(obj), self.quote(self.u(name)), value)
       case .values(let vars, _):

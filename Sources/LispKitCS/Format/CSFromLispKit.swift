@@ -1087,6 +1087,16 @@ final class CSFromLispKit {
           res = .binary(name, res, arg(i), self.pos)
         }
         return res
+      case "??":
+        // Right-associative: (?? a b c) is a ?? b ?? c
+        guard !args.isEmpty else {
+          return nil
+        }
+        var res = arg(args.count - 1)
+        for i in stride(from: args.count - 2, through: 0, by: -1) {
+          res = .binary("??", arg(i), res, self.pos)
+        }
+        return res
       case "cons", "cons*":
         guard args.count >= 2 || (name == "cons*" && args.count == 1) else {
           return nil
@@ -1121,7 +1131,7 @@ final class CSFromLispKit {
           entries.append((self.expr(pair[1], nil, scope), self.expr(pair[2], nil, scope)))
         }
         return .map(entries, self.pos)
-      case "multi-ref":
+      case "cs-ref":
         guard args.count == 2 else {
           return nil
         }
@@ -1131,7 +1141,7 @@ final class CSFromLispKit {
           return nil
         }
         return .member(arg(0), self.name(member), self.pos)
-      case "multi-set!":
+      case "cs-set!":
         guard args.count == 3 else {
           return nil
         }

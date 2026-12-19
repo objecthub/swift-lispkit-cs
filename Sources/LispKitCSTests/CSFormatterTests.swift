@@ -187,7 +187,7 @@ func formattedFormula(_ source: String, width: Int = 92) -> String {
 
       """)
     #expect(CSFormatterTests.lispkit("p := t.x\nq := v[2]\nv[0] = !p") ==
-            "(define p (member-ref t 'x))\n(define q (multi-ref v 2))\n(multi-set! v 0 (not p))\n")
+            "(define p (member-ref t 'x))\n(define q (cs-ref v 2))\n(cs-set! v 0 (not p))\n")
     #expect(CSFormatterTests.lispkit("h() := {\n  // one\n  a := 1\n  b := 2\n  a & b\n}") == """
       (define (h)
         ;; one
@@ -365,6 +365,16 @@ func formattedFormula(_ source: String, width: Int = 92) -> String {
       #expect(translationContext.convert(formula: cs, from: .cs, to: .lispkit).text == lispkit)
       #expect(translationContext.convert(formula: lispkit, from: .lispkit, to: .cs).text == cs)
     }
+    for (cs, lispkit) in [("m[k] ?? 0", "(?? (cs-ref m k) 0)"),
+                          ("a ?? b ?? c", "(?? a b c)"),
+                          ("(a ?? b) + 1", "(+ (?? a b) 1)"),
+                          ("a ?? (b :: c)", "(?? a (cons b c))")] {
+      #expect(translationContext.convert(formula: cs, from: .cs, to: .lispkit).text == lispkit)
+    }
+    #expect(translationContext.convert(formula: "(?? (cs-ref m k) 0)", from: .lispkit,
+                                       to: .cs).text == "m[k] ?? 0")
+    #expect(translationContext.convert(formula: "(+ (?? a b) (?? a (cons b c)))", from: .lispkit,
+                                       to: .cs).text == "(a ?? b) + (a ?? b :: c)")
     // `<` becomes `<` in CS [M7]; `equal?` stays a call
     #expect(translationContext.convert(formula: "(and (< A1 2) (equal? B1 'x))", from: .lispkit,
                                        to: .cs).text == "A1 < 2 && equal?(B1, 'x)")

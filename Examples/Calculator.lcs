@@ -5,7 +5,7 @@
 //
 // Shows: datatypes, `match` with alternatives, guards and literal patterns, string
 // processing with characters, `while` loops, multiple values as results of functions,
-// maps as environments and `try`/`catch`.
+// maps as environments with `??` for missing keys, and `try`/`catch`.
 
 import lispkit.base
 
@@ -151,14 +151,14 @@ functions := ['sin: sin, 'cos: cos, 'exp: exp, 'log: log, 'sqrt: sqrt]
 // Evaluates `e`; `env` maps variable names to values
 evaluate(e, env) := match e {
   case Num(n): n
-  case Var(v): multi-ref(env, v, false) || (throw "unknown variable " & v)
+  case Var(v): env[v] ?? (throw "unknown variable " & v)
   case Add(a, b): evaluate(a, env) + evaluate(b, env)
   case Sub(a, b): evaluate(a, env) - evaluate(b, env)
   case Mul(a, b): evaluate(a, env) * evaluate(b, env)
   case Div(a, b): evaluate(a, env) / evaluate(b, env)
   case Pow(a, b): evaluate(a, env) ^ evaluate(b, env)
   case Neg(a): -evaluate(a, env)
-  case Call(f, a): multi-ref(functions, f, false)(evaluate(a, env))
+  case Call(f, a): (functions[f] ?? (throw "unknown function " & f))(evaluate(a, env))
 }
 
 // ---- Differentiation and simplification ------------------------------------------------

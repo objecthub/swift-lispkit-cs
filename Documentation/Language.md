@@ -478,6 +478,7 @@ Operators from the lowest to the highest precedence:
 | `not` | prefix | logical not |
 | `==` `!=` `≠` | none | equality |
 | `<` `<=` `>` `>=` `≤` `≥` | chained | ordering |
+| `??` | right | default for void |
 | `::` | right | pair construction |
 | `&` | left | concatenation |
 | `+` `-` `−` | left | addition, subtraction |
@@ -546,6 +547,26 @@ decided the result. `!` and `not` negate. `not` has a lower precedence than comp
 
 `and`, `or` and `not` are alternative spellings of `&&`, `||` and `!` with the
 precedences given in the table.
+
+### Default values
+
+`a ?? b` is the value of `a`, unless `a` is void; then it is the value of `b`. As with
+`&&` and `||`, the right operand is only evaluated if needed. Since looking up a missing
+key of a map yields void, `??` supplies defaults for missing keys. Unlike `||`, it treats
+`false`, `0` and `[]` as values:
+
+```lcs
+counts := ['a: 2]
+counts['a] ?? 0                           // ⇒ 2
+counts['b] ?? 0                           // ⇒ 0
+counts.b ?? counts.c ?? 0                 // ⇒ 0
+counts['b] = (counts['b] ?? 0) + 1        // adds a key or increments its count
+[false ?? 1, {} ?? 1]                     // ⇒ [false, 1]
+counts['a] ?? (throw "no count for a")    // ⇒ 2
+```
+
+`??` is right-associative and binds more tightly than comparisons, but less tightly than
+arithmetic, so a sum needs parentheses: `(counts[k] ?? 0) + 1`.
 
 ### Pairs and concatenation
 
@@ -736,8 +757,13 @@ person.born                               // ⇒ 1815
 person.born = 1816
 person['city] = "London"
 person                                    // ⇒ ["tags": [math], born: 1816, city: "London", name: "Ada"]
-person['zip]                              // ⇒ error: key zip not found
+void?(person['zip])                       // ⇒ true
+person['zip] ?? "unknown"                 // ⇒ "unknown"
 ```
+
+Looking up a key that a map does not contain yields void, as `m.k` does, so `??` supplies
+a value for missing keys (see [Default values](#default-values)). Indexing lists, vectors and strings
+out of range is an error.
 
 The member access `m.k` is short for `m['k]`. It is convenient for maps that act as simple
 objects, which may hold functions, too:
@@ -1203,7 +1229,7 @@ v[i] = x;  m.k = x;  (a, b) = (b, a)    x => x + 1;  => 42
                                         f(a, xs...)
 // Collections
 [1, 2, xs...]   #[1, 2]   #u8[1, 2]     // Operators, by increasing precedence
-[k: v]   [:]   'sym   '[a, b: c]        ||  &&  not  ==  <  ::  &  +  *  -x  ^
+[k: v]   [:]   'sym   '[a, b: c]        ||  &&  not  ==  <  ??  ::  &  +  *  -x  ^
 #table[a, b: integer; 1, 2; 3, 4]       f(x)  xs[i]  p.x
 #date[2024-01-15T10:30Z]   @(scheme)
 

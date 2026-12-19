@@ -31,7 +31,7 @@ open-account(owner, rate = false) := {
   account
 }
 
-lookup(number) := multi-ref(accounts, number, false) || (throw UnknownAccount(number))
+lookup(number) := accounts[number] ?? (throw UnknownAccount(number))
 
 // Adds `amount` (negative for a withdrawal) to the balance and records it
 book(account, date, amount, memo) := {

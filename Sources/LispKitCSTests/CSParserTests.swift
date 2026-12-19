@@ -159,6 +159,8 @@ import LispKit
     #expect(parseDiagnostics("a < b <= c") == [])
     #expect(parseDiagnostics("not a == b") == [])
     #expect(parseDiagnostics("x := 1 + if a then 1 else 2").count == 1)
+    #expect(parseDiagnostics("a ?? b ?? c < d") == [])
+    #expect(parseDiagnostics("a ??b").count == 1)
   }
 
   @Test func imports() {

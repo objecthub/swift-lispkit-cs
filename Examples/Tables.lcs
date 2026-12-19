@@ -56,7 +56,7 @@ show("Largest orders", table-select(by-total, ["id", "product", "total"]))
 
 // Totals per region, with a map
 totals := [:]
-for r in complete do totals[r[2]] = multi-ref(totals, r[2], 0) + r[6]
+for r in complete do totals[r[2]] = (totals[r[2]] ?? 0) + r[6]
 show("Totals per region", totals)
 
 // Totals per month, as a table built by a comprehension
