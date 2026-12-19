@@ -1,10 +1,100 @@
-# swift-lispkit-cs
+# LispKit CS
 
-Conventional syntax for LispKit.
+**Conventional Syntax for LispKit.**
 
-LispKit CS is an infix syntax for the Scheme implementation
-[LispKit](https://github.com/objecthub/swift-lispkit). CS programs are parsed, translated
-into ordinary LispKit expressions and evaluated by LispKit.
+LispKit CS is a conventional, infix syntax for the Scheme implementation [LispKit](https://github.com/objecthub/swift-lispkit). It looks like a modern scripting language, with operators, `f(x)` calls, blocks in braces, collection literals, pattern matching and spreadsheet formulas, but it has the semantics of Scheme. A CS program is translated into ordinary LispKit expressions and runs on LispKit's compiler and virtual machine, so CS code can use every LispKit library, and CS and Scheme code can call each other.
+
+This repository contains the Swift framework `LispKitCS`, which implements the language for macOS and iOS apps, the command-line tool `lispkit-cs`, and the sample spreadsheet app CS Sheets. The first part of this README introduces the language and what the framework offers; the second part explains how to build and use them.
+
+## A first look
+
+```lcs
+// Functions, with default parameters; `&` concatenates strings, lists and vectors
+greet(name, greeting = "Hello") := greeting & ", " & name & "!"
+greet("Ada")                                   // ⇒ "Hello, Ada!"
+
+// Lists, ranges and comprehensions
+primes := [n for n from 2 to 30 if every?(d => n % d != 0, [d for d from 2 below n])]
+primes                                         // ⇒ [2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
+
+// Algebraic datatypes and pattern matching
+datatype Shape {
+  case Circle(radius)
+  case Rect(width, height)
+}
+area(s) := match s {
+  case Circle(r): 3 * r ^ 2
+  case Rect(w, h): w * h
+}
+map(area, [Circle(1), Rect(2, 3)])             // ⇒ [3, 6]
+
+// Maps and loops; a missing key yields void, and `??` supplies a default
+counts := [:]
+for w in ["to", "be", "or", "not", "to", "be"] do counts[w] = (counts[w] ?? 0) + 1
+counts["to"]                                   // ⇒ 2
+
+// Records with mutable fields, exceptions
+record Account(owner, mutable balance)
+withdraw(acct, amount) :=
+  if amount > acct.balance then throw "insufficient funds"
+  else acct.balance = acct.balance - amount
+acct := Account("Ada", 100)
+withdraw(acct, 30)
+acct                                           // ⇒ Account("Ada", 70)
+try { withdraw(acct, 500) } catch e => "failed: " & e  // ⇒ "failed: insufficient funds"
+
+// Tables with named columns, and generator arguments
+sales := #table[product, units, price; "pen", 120, 1.5; "ink", 40, 8.0]
+sum(xs) := apply(`+`, xs)
+sum(r[1] * r[2] for r in sales)                // ⇒ 500.0
+```
+
+Further features include vectors, bytevectors, date literals (`#date[2024-01-15]`), `switch`, `while` and `for` loops with ranges and steps, multiple values, closures and imports of LispKit libraries (`import lispkit.base, (srfi.1 only fold)`). Values are printed in CS syntax, and line breaks end statements without semicolons. The [tour](Examples/Tour.lcs) shows the whole language in one program.
+
+### Spreadsheets
+
+CS was designed as the formula and scripting language of spreadsheet apps. With references enabled, cells, ranges and named tables are part of the syntax:
+
+| Cell input | Meaning |
+|---|---|
+| `=B2 * (1 + Settings.$B$1)` | a cell of this sheet and an absolute reference to a cell of the sheet `Settings` |
+| `=sum(C2:C9) / table-size(self.Orders)` | a range, and the named table `Orders` of this sheet |
+| `#=(* B10 (+ 1 B4))` | a formula in LispKit syntax |
+
+A workbook's script defines the functions its formulas call. Formulas record the cells, ranges and tables they read, so a host recomputes exactly the formulas that depend on a change and detects circular references. When rows or columns are inserted or deleted, the references of formulas follow the cells, and references to deleted cells become `#REF`.
+
+### One language underneath
+
+Every CS construct has a Scheme meaning. `square(x) := x * x` defines the same procedure as `(define (square x) (* x x))`, `[1, 2]` is a Scheme list, and a CS record is a LispKit record. CS code calls any LispKit procedure, Scheme code can be embedded with `@(…)`, and programs can be converted between the two syntaxes, comments included.
+
+## What the framework provides
+
+- **Evaluation.** `CSContext` parses, translates and evaluates CS programs and formulas on
+  top of a LispKit context, in the same environments as Scheme code. The translation is
+  hygienic: redefining `list` or `+` does not change what `[1, 2]` or `a + b` mean.
+- **Diagnostics.** The parser reports all syntax errors of a program with their
+  positions instead of stopping at the first one, and tells a REPL when input is incomplete.
+  Runtime errors come with call traces.
+- **Spreadsheet support.** Hosts implement their sheets as subclasses of `CSSheet` and
+  compile and evaluate formulas with dependency tracking. `CSFormula` relocates formulas
+  when they are copied and adjusts them when rows and columns change. `CSWorkbook` and
+  `CSGridSheet` are a ready-made in-memory implementation, which also loads CSV files.
+- **Editor support.** `CSSourceAnalysis` provides syntax highlighting, error markers,
+  bracket matching, indentation, go to definition, an outline of definitions and code
+  completion, with ranges that apply directly to TextKit and `NSRange`.
+- **Formatting and conversion.** `CSContext.format` lays out CS code in a standard style,
+  keeping its comments; `CSContext.convert` converts programs and formulas between CS and
+  LispKit syntax.
+- **Printing.** `CSPrinter` writes values in CS syntax: `[1, 2]`, `[a: 1]`,
+  `Point(3, 4)`, `#table[…]`.
+
+The repository also contains:
+
+- `lispkit-cs`, a REPL and command-line tool that runs, formats and converts CS programs;
+- [CS Sheets](#sample-app-cs-sheets), a SwiftUI spreadsheet app for macOS and iOS that
+  uses all of the above;
+- [Examples](Examples): CS programs, from a guided tour to AVL trees, a calculator with a
+  parser, and spreadsheets with tables.
 
 ## Documentation
 
@@ -17,6 +107,11 @@ into ordinary LispKit expressions and evaluated by LispKit.
   syntax
 
 The code examples of `Language.md` and `Library.md` are run by the test suite.
+
+---
+
+The rest of this README describes how to build the framework, the REPL and the sample
+app, and how to use the framework in an app.
 
 ## Building
 
