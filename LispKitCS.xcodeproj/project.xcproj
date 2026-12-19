@@ -14,7 +14,16 @@
     { "path": "README.md" },
     { "path": "LICENSE" },
     { "path": "Cartfile" },
+    { "path": "Cartfile.resolved" },
     { "path": "Package.swift" },
+    { "path": "Package.resolved" },
+    {
+      "kind": "group",
+      "path": "Scripts",
+      "children": [
+        { "path": "copy-carthage-modules.sh" },
+      ],
+    },
     {
       "kind": "group",
       "path": "Sources/LispKitCS",
@@ -349,6 +358,7 @@
           "children": [
             { "path": "AvlTrees.txt" },
             { "path": "BankAccounts.txt" },
+            { "path": "Budget.txt" },
             { "path": "Calculator.txt" },
             { "path": "Coroutines.txt" },
             { "path": "EditDistance.txt" },
@@ -356,6 +366,8 @@
             { "path": "Pi.txt" },
             { "path": "Queens.txt" },
             { "path": "SpellNumbers.txt" },
+            { "path": "Store.txt" },
+            { "path": "Tables.txt" },
             { "path": "TopologicalSort.txt" },
             { "path": "Tour.txt" },
             { "path": "WordFrequency.txt" },
